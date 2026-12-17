@@ -305,6 +305,7 @@ void AGoblinDenMode::MakeNest(FIntPoint Cell, FName Ground)
 void AGoblinDenMode::UpdateNests(float Delta)
 {
     StepFalls(Delta);
+    bool Spawned=false;
     for (FDenNest& Nest : Nests)
     {
         if (Nest.Health <= 0) continue;
@@ -324,21 +325,8 @@ void AGoblinDenMode::UpdateNests(float Delta)
                 }
                 else
                 {
-                    int Living=0, Local=0;
-                    for(const auto& E:Foes) if(E.Health>0 && E.Type<3)
-                    {
-                        ++Living;
-                        if(FVector::DistSquared2D(E.Origin,Entry)<FMath::Square(95.f)) ++Local;
-                    }
-                    const int Count=Nest.Breed==0?4:Nest.Breed==1?3:2;
-                    for(int I=0; I<Count && Living+I<54 && Local+I<9; ++I)
-                    {
-                        const int Type=I==0?Nest.Breed:0;
-                        const FVector Side=FVector::CrossProduct(Nest.Opening,FVector::UpVector);
-                        AddEnemy(Type,Slide(Entry,Side*((I-(Count-1)*.5f)*88),44));
-                        auto& E=Foes.Last();
-                        E.Origin=Entry; E.Recovery=.52f; E.Alert=true;
-                    }
+                    Nest.PendingPack=4-Nest.Breed;
+                    Nest.PackDelay=0;
                 }
                 Burst(Mouth+FVector(0,0,45),TEXT("Blood"),14,215);
                 Sound(TEXT("trap_release"),Mouth,.52f);
@@ -359,6 +347,33 @@ void AGoblinDenMode::UpdateNests(float Delta)
                 {
                     Nest.Exposed = 1.19f;
                     Sound(TEXT("nest_open"),Nest.Center,.9f);
+                }
+            }
+        }
+        // Budget one rig per frame across all nests. Recheck caps on delivery.
+        if(Nest.PendingPack>0)
+        {
+            Nest.PackDelay-=Delta;
+            if(!Spawned && Nest.PackDelay<=0)
+            {
+                const FVector Entry=Slide(Nest.Center,Nest.Opening*175,44);
+                int Living=0, Local=0;
+                for(const auto& E:Foes) if(E.Health>0 && E.Type<3)
+                {
+                    ++Living;
+                    if(FVector::DistSquared2D(E.Origin,Entry)<FMath::Square(95.f)) ++Local;
+                }
+                if(Living>=54 || Local>=9) Nest.PendingPack=0;
+                else
+                {
+                    const int Count=4-Nest.Breed, Index=Count-Nest.PendingPack;
+                    const FVector Side=FVector::CrossProduct(Nest.Opening,FVector::UpVector);
+                    AddEnemy(Index==0?Nest.Breed:0,Slide(Entry,Side*((Index-(Count-1)*.5f)*88),44));
+                    auto& E=Foes.Last();
+                    E.Origin=Entry; E.Recovery=.52f; E.Alert=true;
+                    --Nest.PendingPack;
+                    Nest.PackDelay=.08f;
+                    Spawned=true;
                 }
             }
         }

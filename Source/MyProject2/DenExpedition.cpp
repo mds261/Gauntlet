@@ -364,10 +364,75 @@ void AGoblinDenMode::ExpeditionQA()
         RebuildFlow();
         Nests[0].Spawn=0;
         const int Before=Foes.Num();
-        for(int I=0;I<70;++I) UpdateNests(.04f);
+        for(int I=0;I<70;++I)
+        {
+            const int Previous=Foes.Num();
+            UpdateNests(.04f);
+            Verify(Foes.Num()-Previous<=1,TEXT("nest frame budget"));
+        }
         Verify(Foes.Num()>=Before+2,TEXT("nest pack"));
         UE_LOG(LogTemp,Display,TEXT("EXPEDITION QA completed with %d errors"),Errors);
     }
     if(Frame>=67) FPlatformMisc::RequestExit(false);
+}
+#endif
+
+// Reproducible camera stress pass. Use real time for throughput, fixed time
+// for the same direction reversals, attacks and pressure on every GPU.
+#if !UE_BUILD_SHIPPING
+void AGoblinDenMode::MotionQA()
+{
+    static int Frame=0;
+    static double StartTime=0, MaxAimDrift=0, LastTime=0;
+    static TArray<double> Samples;
+    ++Frame;
+    constexpr float Dt=1.f/30.f;
+    if(Frame==1)
+    {
+        LoadStage(0,false);
+        HeroPosition=Center(Layout->Boss);
+        Hero.Actor->SetActorLocation(HeroPosition);
+        GateOpen=true;
+        Pack(Layout->Boss,12);
+        UpdateCamera(0,true);
+        for(float Rate:{15.f,30.f,60.f,120.f})
+        {
+            UpdateCamera(0,true);
+            const FVector Origin=CameraFocus;
+            for(int I=0;I<int(Rate);++I)
+            {
+                Facing=I%2?FVector::RightVector:-FVector::RightVector;
+                UpdateCamera(1.f/Rate);
+                MaxAimDrift=FMath::Max(MaxAimDrift,FVector::Dist(CameraFocus,Origin));
+            }
+        }
+    }
+    if(Frame==30) StartTime=LastTime=FPlatformTime::Seconds();
+    if(Frame>30)
+    {
+        const double Now=FPlatformTime::Seconds();
+        Samples.Add((Now-LastTime)*1000);
+        LastTime=Now;
+    }
+    if(Frame==150)
+    {
+        Samples.Sort();
+        UE_LOG(LogTemp,Display,TEXT("DEN MOTION 120 frames: %.1f fps, median %.1f ms, p95 %.1f ms, aim drift %.4f cm"),
+            120/(LastTime-StartTime),Samples[60],Samples[113],MaxAimDrift);
+        if(MaxAimDrift>.01) UE_LOG(LogTemp,Error,TEXT("DEN MOTION unexpected aim pan"));
+        FPlatformMisc::RequestExit(false);
+        return;
+    }
+    Facing=Frame%16<8?FVector::ForwardVector:-FVector::ForwardVector;
+    Hero.MoveVelocity=FVector(0,Frame%60<30?405:-405,0);
+    HeroPosition=Slide(HeroPosition,Hero.MoveVelocity*Dt,46);
+    Hero.Actor->SetActorLocationAndRotation(HeroPosition,Facing.Rotation());
+    if(GearActor) GearActor->SetActorLocationAndRotation(HeroPosition,Facing.Rotation());
+    Invulnerable=10;
+    if(Frame%14==0){ Strike=1; StrikeAim=Facing; Combo=(Frame/14)%3; ResolveStrike(); }
+    Shake=FMath::Max(0.f,Shake-Dt*108);
+    RebuildFlow(); UpdateEnemies(Dt); UpdateBolts(Dt);
+    Rehearse(Dt); UpdateEffects(Dt); UpdateCamera(Dt);
+    if(Frame==91) FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("MotionCheck.png")),false,false);
 }
 #endif

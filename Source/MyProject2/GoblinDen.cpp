@@ -1,5 +1,6 @@
 
 #include "GoblinDen.h"
+#include "HAL/IConsoleManager.h"
 #include "Fonts/CompositeFont.h"
 #include "Styling/CoreStyle.h"
 
@@ -100,6 +101,32 @@ FIntPoint AGoblinDenMode::Tile(FVector P) { return FIntPoint(FMath::FloorToInt(P
 void AGoblinDenMode::BeginPlay()
 {
     Super::BeginPlay();
+    // Standalone only. Never alter the editor viewport or saved user scalability settings.
+    const bool Iris=FPlatformMisc::GetPrimaryGPUBrand().Contains(TEXT("Iris"));
+    if(!GIsEditor && (Iris || FParse::Param(FCommandLine::Get(),TEXT("DenFast"))) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("DenNative")))
+    {
+        const auto Set=[](const TCHAR* Name,int Value)
+        {
+            if(auto* Variable=IConsoleManager::Get().FindConsoleVariable(Name))
+                Variable->Set(Value,ECVF_SetByCode);
+        };
+        Set(TEXT("r.ScreenPercentage"),77);
+        Set(TEXT("r.AntiAliasingMethod"),1);
+        Set(TEXT("r.FXAA.Quality"),2);
+        if(auto* Sharp=IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
+            Sharp->Set(.4f,ECVF_SetByCode);
+        Set(TEXT("r.MotionBlurQuality"),0);
+        Set(TEXT("r.ShadowQuality"),2);
+        Set(TEXT("r.Shadow.CSM.MaxCascades"),1);
+        Set(TEXT("r.Shadow.MaxCSMResolution"),1024);
+        Set(TEXT("r.ContactShadows"),0);
+        Set(TEXT("r.SSR.Quality"),0);
+        Set(TEXT("r.AmbientOcclusionLevels"),0);
+        Set(TEXT("r.VolumetricFog"),0);
+        Set(TEXT("r.BloomQuality"),3);
+        UE_LOG(LogTemp,Display,TEXT("DEN Iris performance profile enabled"));
+    }
     Reel = FParse::Param(FCommandLine::Get(), TEXT("Reel"));
     View = GetWorld()->SpawnActor<ACameraActor>();
     View->GetCameraComponent()->SetFieldOfView(47);
@@ -155,6 +182,7 @@ void AGoblinDenMode::Tick(float Delta)
         return;
     }
 #if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) { MotionQA(); return; }
     if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA"))) { ExpeditionQA(); return; }
     // A deterministic art review in the real level. No save data or normal input is touched.
     if (FParse::Param(FCommandLine::Get(), TEXT("RootveinQA")))
@@ -258,12 +286,16 @@ void AGoblinDenMode::Tick(float Delta)
         if (Frame > 54) FPlatformMisc::RequestExit(false);
         return;
     }
+    const float CameraDelta=Delta;
     if (Screen == 1)
     {
         NoticeTime = FMath::Max(0.f, NoticeTime-Delta);
-        Shake = FMath::Max(0.f, Shake-Delta*28.f);
+        Shake = FMath::Max(0.f, Shake-Delta*108.f);
         CounterTime=FMath::Max(0.f,CounterTime-Delta);
-        if (HitStop > 0) { HitStop -= Delta; Delta *= .15f; }
+        // Only slow the part of a frame covered by a heavy impact.
+        const float ImpactTime=FMath::Min(Delta,HitStop);
+        HitStop-=ImpactTime;
+        Delta-=ImpactTime*.32f;
         AttackWait = FMath::Max(0.f, AttackWait-Delta);
         Skill = FMath::Max(0.f, Skill-Delta);
         Dash = FMath::Max(0.f, Dash-Delta);
@@ -297,7 +329,7 @@ void AGoblinDenMode::Tick(float Delta)
     }
     if(Screen==1 && !InHall) Rehearse(Delta);
     if (Screen == 1 || Screen == 0) UpdateEffects(Delta);
-    UpdateCamera(Delta);
+    UpdateCamera(CameraDelta);
 }
 
 void AGoblinDenMode::LoadStage(int32 Stage, bool InMenu, bool Hall)
@@ -454,7 +486,7 @@ void AGoblinDenMode::PlayReel(float Delta)
         else
         {
             const FVector Old = HeroPosition;
-            float Weight = ImpactPending ? (ClassIndex == 1 ? .63f : .37f) : AttackWait > 0 ? .71f : 1.f;
+            float Weight = ImpactPending ? (ClassIndex == 1 ? .76f : .62f) : AttackWait > 0 ? .81f : 1.f;
             if (DrawingBow) Weight = .54f;
             const FVector Desired = Wish.GetClampedToMaxSize(1) * Weight * ClassSpeed[ClassIndex];
             const bool Turning = FVector::DotProduct(Hero.MoveVelocity, Desired) < 0.f;
@@ -1008,30 +1040,57 @@ void AGoblinDenMode::UpdateCamera(float Delta, bool Snap)
     if (Screen == 0) Focus += FVector(-106,-68,19);
     else
     {
-        Focus += Facing*(IsExpedition()?182:68);
+        // Aim can reverse instantly during a swing. Anticipate travel only.
+        if(IsExpedition())
+        {
+            const FVector Lead=QuietCamera ? FVector::ZeroVector : Hero.MoveVelocity.GetClampedToMaxSize2D(620)*.115;
+            CameraLead=Snap?FVector::ZeroVector:FMath::Lerp(CameraLead,Lead,1.f-FMath::Exp(-6.f*Delta));
+            Focus+=CameraLead;
+        }
+        else Focus+=Facing*68;
         for (const FDenFoe& Foe : Foes)
         {
-            if (Foe.Type != 3 || Foe.Health <= 0) continue;
-            const float Near = FMath::Clamp((860.f-Distance(HeroPosition,Foe.Position))/400.f,0.f,1.f);
+            if (Foe.Type != 3 || Foe.Health <= 0 || (IsExpedition() && (!GateOpen || QuietCamera))) continue;
+            const float Near = 1.f-FMath::SmoothStep(390.f,1040.f,Distance(HeroPosition,Foe.Position));
             const FVector Midpoint = (HeroPosition+Foe.Position)*.5f + FVector(0,0,Level==0 ? 20 : 77);
-            Focus = FMath::Lerp(Focus,Midpoint,Near*.82f);
+            Focus = FMath::Lerp(Focus,Midpoint,Near*(IsExpedition()?.46f:.82f));
             break;
         }
     }
-    CameraFocus = Snap ? Focus : FMath::VInterpTo(CameraFocus, Focus, Delta, 5);
+    if(Snap)
+    {
+        CameraFocus=Focus;
+        FollowVelocity=FVector::ZeroVector;
+    }
+    else
+    {
+        // Exact critically damped step. Keep velocity through reversals and
+        // bound the step after a long stall so a hitch cannot snap to target.
+        const float Dt=FMath::Clamp(Delta,0.f,.09f);
+        constexpr float Omega=16.f;
+        const FVector Error=CameraFocus-Focus;
+        const FVector Term=FollowVelocity+Error*Omega;
+        const float Decay=FMath::Exp(-Omega*Dt);
+        CameraFocus=Focus+(Error+Term*Dt)*Decay;
+        FollowVelocity=(FollowVelocity-Term*(Omega*Dt))*Decay;
+    }
     float Target=1;
     if(IsExpedition())
     {
-        int Nearby=0;
-        for(const auto& E:Foes) if(E.Health>0 && FVector::DistSquared2D(E.Position,HeroPosition)<FMath::Square(1350.f)) ++Nearby;
-        Target=FMath::Clamp(1.f+ZoomBias+FMath::Min(.22f,Nearby*.014f),.79f,1.46f);
+        float Pressure=0;
+        if(!QuietCamera)
+            for(const auto& E:Foes) if(E.Health>0)
+                Pressure+=1.f-FMath::SmoothStep(800.f,1650.f,Distance(E.Position,HeroPosition));
+        const float Pullback=.16f*FMath::SmoothStep(3.f,16.f,Pressure);
+        EncounterZoom=Snap?Pullback:FMath::Lerp(EncounterZoom,Pullback,1.f-FMath::Exp(-Delta*1.45f));
+        Target=FMath::Clamp(1.f+ZoomBias+EncounterZoom,.79f,1.46f);
     }
-    CameraScale=Snap?Target:FMath::FInterpTo(CameraScale,Target,Delta,2.f);
+    CameraScale=Snap?Target:FMath::Lerp(CameraScale,Target,1.f-FMath::Exp(-Delta*4.f));
     View->GetCameraComponent()->SetFieldOfView(IsExpedition()?55.f:47.f);
     FVector At = CameraFocus + (Screen == 0 ? FVector(201,524,291) :
         IsExpedition()?FVector(0,1200,1500)*CameraScale:FVector(0,922,1060));
-    const float Kick=QuietCamera ? 0.f : FMath::Square(FMath::Min(20.f,Shake))*.11f;
-    At+=FVector(Kick*(FMath::Sin(Clock*49)*.73+FMath::Cos(Clock*83)*.27),0,Kick*FMath::Cos(Clock*66)*.64);
+    const float Kick=QuietCamera ? 0.f : FMath::Square(FMath::Max(0.f,Shake-8.f))*.018f;
+    At+=FVector(Kick*(FMath::Sin(Clock*27)*.73+FMath::Cos(Clock*34)*.27),0,Kick*FMath::Cos(Clock*25)*.52);
     View->SetActorLocationAndRotation(At, (CameraFocus + FVector(0,0,62) - At).Rotation());
 }
 
@@ -1195,7 +1254,7 @@ void AGoblinDenMode::ReadControls(float Delta)
     }
     else
     {
-        float Weight = ImpactPending ? (ClassIndex == 1 ? .63f : .37f) : AttackWait > 0 ? .71f : 1.f;
+        float Weight = ImpactPending ? (ClassIndex == 1 ? .76f : .62f) : AttackWait > 0 ? .81f : 1.f;
         if (DrawingBow) Weight = .54f;
         if (Relics & (1<<4)) Weight *= 1.10f;
         const FVector OldPosition = HeroPosition;
@@ -1295,7 +1354,7 @@ void AGoblinDenMode::ReadControls(float Delta)
             Stance.Roll+=(Combo%2 ? -1 : 1)*(Wind-Recover)*(ClassIndex==1 ? 7 : 3);
         }
         if (Aiming) Stance.Pitch = Stance.Roll = 0;
-        Hero.Actor->SetActorRotation(Aiming ? Stance : FMath::RInterpTo(Hero.Actor->GetActorRotation(),Stance,Delta,20));
+        Hero.Actor->SetActorRotation(FMath::Lerp(Hero.Actor->GetActorQuat(),Stance.Quaternion(),1.f-FMath::Exp(-Delta*(Aiming?32.f:19.f))));
     }
     if (GearActor && Hero.Actor)
     {
@@ -2061,8 +2120,8 @@ void AGoblinDenMode::DamageEnemy(FDenFoe& Foe,float Amount,bool Heavy,bool Hex)
     Fury = FMath::Min(100.f,Fury+(Foe.Type == 3 ? 9 : Heavy ? 13 : 10));
     Sound(TEXT("hit"),Foe.Position,Heavy ? 1.f : .74f);
     Burst(Foe.Position+FVector(0,0,Foe.Type == 3 ? 120 : 75),TEXT("Blood"),Foe.Type == 3 ? 14 : 9,295);
-    Shake = FMath::Min(20.f, Shake + (Heavy ? 7.f : Foe.Type == 3 ? 5.f : 3.5f));
-    HitStop = FMath::Max(HitStop, Heavy ? .08f : Foe.Type == 3 ? .06f : .04f);
+    Shake = FMath::Max(Shake,Heavy ? 12.f : 0.f);
+    HitStop = FMath::Max(HitStop, Heavy ? .027f : 0.f);
     HitPose(Foe,Heavy);
     if (Foe.Health>0)
     {
@@ -2082,8 +2141,8 @@ void AGoblinDenMode::DamageEnemy(FDenFoe& Foe,float Amount,bool Heavy,bool Hex)
     if(Foe.InRush) --RushAlive;
     if(IsExpedition()) ++Gold;
     ++Fallen;
-    Shake = FMath::Min(20.f, Shake + (Foe.Type == 3 ? 12.f : 8.f));
-    HitStop = FMath::Max(HitStop, Foe.Type == 3 ? .14f : .1f);
+    Shake = FMath::Max(Shake,Foe.Type == 3 ? 18.f : 0.f);
+    HitStop = FMath::Max(HitStop, Foe.Type == 3 ? .065f : 0.f);
     // Collision and rewards end on this frame. Rehearse retires the visual after landing.
     Sound(TEXT("death"),Foe.Position,.65f);
     if (Foe.Type != 3) return;
@@ -2107,7 +2166,7 @@ void AGoblinDenMode::DamageNest(FDenNest& Nest,float Amount,bool Heavy)
     }
     Burst(Nest.Center+FVector(0,0,87),Exposed ? TEXT("Blood") : TEXT("Dust"),8,230);
     Sound(TEXT("hit"),Nest.Center,Exposed ? .88f : .65f);
-    HitStop = FMath::Max(HitStop,Exposed ? .039f : .018f);
+    HitStop = FMath::Max(HitStop,Exposed && Heavy ? .022f : 0.f);
     if (Nest.Health>0) return;
     StartCollapse(Nest);
     if (Nest.Light) Nest.Light->SetIntensity(0);
@@ -2173,7 +2232,7 @@ void AGoblinDenMode::Hurt(float Amount, FVector Source)
             Sound(TEXT("shield_skill"),HeroPosition);
             Burst(HeroPosition+StrikeAim*74+FVector(0,0,90),TEXT("Spark"),21,390);
             Shake=FMath::Min(20.f, Shake+8.f);
-            HitStop=.09f;
+            HitStop=.035f;
             return;
         }
         Amount *= .25f;
@@ -2431,7 +2490,7 @@ void AGoblinDenMode::CollectRelic(int32 Slot)
 
 void AGoblinDenMode::Save(bool Complete)
 {
-    if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA"))) return;
+    if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA")) || FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) return;
     if (!Saved) Saved = Cast<UDenRunSave>(UGameplayStatics::CreateSaveGameObject(UDenRunSave::StaticClass()));
     // Stage stores the highest awakened gate, including while revisiting a dungeon.
     Saved->Checkpoints=Checkpoints;

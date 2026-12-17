@@ -62,7 +62,8 @@ struct FDenFoe
 
 struct FDenNest
 {
-    int32 Breed=0;
+    int32 Breed=0, PendingPack=0;
+    float PackDelay=0;
     AActor* Actor = nullptr;
     UStaticMeshComponent* Heart = nullptr;
     UMaterialInstanceDynamic* Veins = nullptr;
@@ -186,6 +187,9 @@ private:
     FRandomStream Art;
     FIntPoint FlowOrigin = FIntPoint(-1,-1);
     FVector CameraFocus = FVector::ZeroVector;
+    FVector FollowVelocity=FVector::ZeroVector, CameraLead=FVector::ZeroVector;
+    float EncounterZoom=0;
+    void MotionQA();
     float AttackWait = 0, AttackPhase = 0, Invulnerable = 0, DashTime = 0, DamagePulse = 0, Shake = 0, HitStop = 0;
     float AttackBuffer = 0, ComboGrace = 0, BowDraw = 0, ShotPower = 0;
     FVector StrikeAim = FVector::ForwardVector, DodgeAim = FVector::ForwardVector, BowAim = FVector::ForwardVector;
