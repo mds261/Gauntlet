@@ -1,5 +1,7 @@
 
 #include "GoblinDen.h"
+#include "Fonts/CompositeFont.h"
+#include "Styling/CoreStyle.h"
 
 #include "Animation/AnimationAsset.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -20,7 +22,27 @@
 #include "Sound/SoundBase.h"
 #include "UnrealClient.h"
 
-IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, MyProject2, "MyProject2");
+// Some engine installs are missing Slate's own font files; every text draw then retries the load and logs a warning.
+// Point Slate's default font at Windows fonts only in that case, so a repaired install behaves normally.
+class FDenGameModule : public FDefaultGameModuleImpl
+{
+    virtual void StartupModule() override
+    {
+        if (FPaths::FileExists(FPaths::EngineContentDir()/TEXT("Slate/Fonts/Roboto-Regular.ttf"))) return;
+        const FString Dir = FPlatformMisc::GetEnvironmentVariable(TEXT("WINDIR"))/TEXT("Fonts");
+        const auto Face = [&](const TCHAR* File) { return FFontData(Dir/File,EFontHinting::Default,EFontLoadingPolicy::LazyLoad); };
+        if (!FPaths::FileExists(Dir/TEXT("segoeui.ttf"))) return;
+        FCompositeFont& Font = const_cast<FCompositeFont&>(*FCoreStyle::GetDefaultFont());
+        for (FTypefaceEntry& Entry : Font.DefaultTypeface.Fonts)
+        {
+            const FString Name = Entry.Name.ToString();
+            Entry.Font = Face(Name.Contains(TEXT("Bold")) ? TEXT("segoeuib.ttf") : Name.Contains(TEXT("Italic")) ? TEXT("segoeuii.ttf") : TEXT("segoeui.ttf"));
+        }
+        for (FTypefaceEntry& Entry : Font.FallbackTypeface.Typeface.Fonts) Entry.Font = Face(TEXT("seguisym.ttf"));
+        Font.MakeDirty();
+    }
+};
+IMPLEMENT_PRIMARY_GAME_MODULE(FDenGameModule, MyProject2, "MyProject2");
 
 #include "DenLayout.inl"
 

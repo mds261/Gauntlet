@@ -14,59 +14,20 @@ CathedralPier is r110 x 317 cm.
   CETree          a burnt orchard tree with flared roots, ember-hollow trunk and shrivelled fruit
   CEPierCollar    basalt kiln collar with glowing vents around a pier base
 """
-import sys, random
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+import random
 from math import sin, cos, pi, tau
 import numpy as np
 import bpy
 from mathutils import Vector
-sys.path.insert(0, str(Path(__file__).parent))
 import den_fit as d
-from den_fit import Asset, Frame, sweep, ring, ball, leaf, thorns, shard, loft, FWD, LEFT, UP
+import kit_lib
+from kit_lib import *
 
-OUT = Path(sys.argv[sys.argv.index('--') + 1]); OUT.mkdir(parents=True, exist_ok=True)
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.context.scene.unit_settings.scale_length = .01
-d.palette({
-    'TVBark': ((.035, .028, .022), 0, .75), 'TVThorn': ((.14, .12, .1), 0, .5), 'TVLeaf': ((.18, .1, .04), 0, .8),
-    'TVHip': ((.35, .02, .02), 0, .35), 'TVMoss': ((.06, .1, .035), 0, .95),
-    'CEChar': ((.02, .018, .016), 0, .85), 'CEAsh': ((.2, .19, .18), 0, .95), 'CEIron': ((.06, .055, .05), .9, .5),
-    'CEBasalt': ((.04, .037, .035), 0, .8), 'CEEmber': ((1, .35, .05), 0, .5), 'CEFruit': ((.06, .025, .02), 0, .6)})
-OBJS = []
+OUT = kit_lib.init(); OBJS = kit_lib.OBJS
 
-def at(x, out, z): return Vector((x, -out, z))  # lateral x, distance out of the wall, height
-
-def smooth(ctrl, n=24):
-    """Catmull-Rom through control points."""
-    P = [Vector(p) for p in ctrl]; P = [P[0] * 2 - P[1]] + P + [P[-1] * 2 - P[-2]]; out = []
-    for i in range(1, len(P) - 2):
-        p0, p1, p2, p3 = P[i - 1:i + 3]
-        for t in np.linspace(0, 1, max(2, n // (len(ctrl) - 1)), endpoint=i == len(P) - 3):
-            out.append(.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
-    return out
-
-def cane(A, ctrl, r0, r1, mat, thorn=None, tl=3.0, every=2, n=24, sides=7):
-    pts = smooth(ctrl, n); k = len(pts)
-    sweep(A, pts, ring(1, sides), mat, scales=[r0 + (r1 - r0) * (i / (k - 1)) ** .8 for i in range(k)])
-    if thorn:
-        nrm = []
-        for i in range(k):
-            t = (pts[min(i + 1, k - 1)] - pts[max(i - 1, 0)]).normalized()
-            s = t.cross(Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, 1)))).normalized(); nrm.append(s)
-        thorns(A, pts[1:-1], nrm[1:-1], thorn, every=every, length=tl, r=max(.35, r0 * .28))
-    return pts
-
-def hips(A, p, mat, count=3, r=1.4):
-    for j in range(count):
-        ball(A, Vector(p) + Vector((random.uniform(-2, 2), random.uniform(-2, 2), -random.uniform(0, 3))), r * random.uniform(.8, 1.15), mat, n=4)
-
-def dead_leaves(A, pts, count, mat, size=6):
-    for _ in range(count):
-        p = random.choice(pts); dirv = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, .2))).normalized()
-        leaf(A, p, p + dirv * size * random.uniform(.7, 1.2), dirv.cross(UP).normalized() if abs(dirv.z) < .9 else FWD, size * .55, mat, thick=.25)
-
-def done(A):
-    obj = d.build(A); d.export([obj], OUT, A.name); OBJS.append(obj); return obj
 
 # ---------------------------------------------------------------- Thornveil
 def briar_fall(v):
@@ -241,19 +202,5 @@ crown(); snag(); pier_wrap()
 for v in (0, 1): seam(v)
 rafter(); tree(); pier_collar()
 
-# Contact sheet: every piece in a row, one oblique ortho view each.
-scene = bpy.context.scene
-for i, o in enumerate(OBJS): o.location = Vector(((i % 6) * 420, (i // 6) * 520, 0))
-for eng in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE'):
-    try: scene.render.engine = eng; break
-    except TypeError: pass
-scene.world = bpy.data.worlds.new('W'); scene.world.use_nodes = True
-next(n for n in scene.world.node_tree.nodes if n.type == 'BACKGROUND').inputs[0].default_value = (.04, .04, .045, 1)
-for nme, rot, e in (('Key', (55, 0, 30), 3.5), ('Fill', (70, 0, 200), 1.2)):
-    l = bpy.data.objects.new(nme, bpy.data.lights.new(nme, 'SUN')); l.data.energy = e; l.rotation_euler = [x * pi / 180 for x in rot]; scene.collection.objects.link(l)
-cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam')); scene.collection.objects.link(cam); scene.camera = cam
-cam.data.type = 'ORTHO'; cam.data.ortho_scale = 2600; cam.data.clip_end = 50000; scene.render.resolution_x, scene.render.resolution_y = 1800, 900
-tgt = Vector((1050, 260, 120)); cam.location = tgt + Vector((-900, -1600, 1100)); cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler()
-scene.render.filepath = str(OUT / 'qa_sheet.png'); bpy.ops.render.render(write_still=True)
-bpy.ops.wm.save_as_mainfile(filepath=str(OUT / 'DepthKits.blend'), compress=True)
+sheet(OBJS, OUT, 'DepthKits.blend')
 print('DEPTH KITS DONE', len(OBJS))

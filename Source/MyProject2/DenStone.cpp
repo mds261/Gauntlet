@@ -102,7 +102,9 @@ void AGoblinDenMode::ConfigureAssets()
             Shapes.Add(Name,Part);
     // Per-dungeon architecture: Thornveil (TV) and Cinder Orchard (CE) kits and stone.
     for (const TCHAR* Name : {TEXT("TVBriarFall0"), TEXT("TVBriarFall1"), TEXT("TVCrown"), TEXT("TVSnag"), TEXT("TVPierWrap"),
-        TEXT("CESeam0"), TEXT("CESeam1"), TEXT("CERafter"), TEXT("CETree"), TEXT("CEPierCollar")})
+        TEXT("CESeam0"), TEXT("CESeam1"), TEXT("CERafter"), TEXT("CETree"), TEXT("CEPierCollar"),
+        TEXT("OathBrazier"), TEXT("TVNestRoots"), TEXT("TVNestRib"), TEXT("TVNestHeart"),
+        TEXT("CENestBase"), TEXT("CENestRib"), TEXT("CENestHeart"), TEXT("TVElder"), TEXT("CEChimney")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Depths"),Name)))
             Shapes.Add(Name,Part);
     for (const TCHAR* Name : {TEXT("MI_TVWall"), TEXT("MI_TVFloor"), TEXT("MI_CEWall"), TEXT("MI_CEFloor")})
@@ -573,12 +575,35 @@ void AGoblinDenMode::MakeDungeon()
 
     const FVector Oath = Center(Layout->Oath);
     AActor* Altar = Group(TEXT("Oath fire"),Oath);
-    Piece(Altar,TEXT("Cylinder"),Slate,Oath+FVector(0,0,18),FVector(111,111,36));
-    Piece(Altar,TEXT("Cylinder"),TEXT("Bronze"),Oath+FVector(0,0,78),FVector(80,80,20));
-    Piece(Altar,TEXT("Cylinder"),TEXT("Iron"),Oath+FVector(0,0,51),FVector(44,44,35));
-    Piece(Altar,TEXT("Crystal"),TEXT("Cold"),Oath+FVector(0,0,110),FVector(23,24,53),FRotator(0,19,8),false);
+    if (Shapes.Contains(TEXT("OathBrazier")))
+        Piece(Altar,TEXT("OathBrazier"),NAME_None,Oath,FVector(100));
+    else
+    {
+        Piece(Altar,TEXT("Cylinder"),Slate,Oath+FVector(0,0,18),FVector(111,111,36));
+        Piece(Altar,TEXT("Cylinder"),TEXT("Bronze"),Oath+FVector(0,0,78),FVector(80,80,20));
+        Piece(Altar,TEXT("Cylinder"),TEXT("Iron"),Oath+FVector(0,0,51),FVector(44,44,35));
+        Piece(Altar,TEXT("Crystal"),TEXT("Cold"),Oath+FVector(0,0,110),FVector(23,24,53),FRotator(0,19,8),false);
+    }
     Lamp(Altar,Oath+FVector(0,0,138),FLinearColor(.18,.45,.70),1400,530);
 
+    // Distant skyline: giants beyond the maze so the horizon is never empty. Own random stream, shadows off.
+    const FName Giant = Level==1 ? Kit(TEXT("TVElder")) : Level==2 ? Kit(TEXT("CEChimney")) : FName(NAME_None);
+    if (!Giant.IsNone())
+    {
+        AActor* Far = Group(TEXT("Distant skyline"),FVector::ZeroVector);
+        FRandomStream Sky(9100+Level*37);
+        const FName Lesser = Level==2 ? Kit(TEXT("CETree")) : FName(NAME_None);
+        Place(Bed,TEXT("Block"),TEXT("Void"),Center(FIntPoint(13,8))-FVector(0,0,131),FVector(34000,26000,53),FRotator::ZeroRotator,false);
+        for (int32 I=0;I<52;I++)
+        {
+            FVector P;
+            do { P = FVector(Sky.FRandRange(-3800,12700),Sky.FRandRange(-3200,8600),-125); }
+            while (P.X>-650 && P.X<9560 && P.Y>-650 && P.Y<5930);
+            const bool Small = !Lesser.IsNone() && I%3==0;
+            const float Scale = Small ? Sky.FRandRange(1.6f,2.6f) : Sky.FRandRange(1.5f,3.1f);
+            Place(Far,Small ? Lesser : Giant,NAME_None,P,FVector(Scale*100),FRotator(0,Sky.FRandRange(0,360),0),false);
+        }
+    }
     for (const FDenTrapCell& Trap : Layout->Traps) MakeTrap(Trap);
     for (FIntPoint Coordinates : Layout->Nests) MakeNest(Coordinates,Organic);
 

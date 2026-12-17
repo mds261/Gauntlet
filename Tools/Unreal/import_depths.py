@@ -9,7 +9,7 @@ Writes /Game/GoblinDen/Depths:
   TVBriarFall0/1, TVCrown, TVSnag, TVPierWrap, CESeam0/1, CERafter, CETree, CEPierCollar
 DenStone.cpp uses each asset only when it exists, so the cathedral kit remains the fallback.
 """
-import sys, unreal as u
+import math, sys, unreal as u
 from pathlib import Path
 sys.path.insert(0, str(Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())) / 'Tools' / 'Unreal'))
 from den_materials import *
@@ -32,25 +32,36 @@ def stone_master():
     n4 = g.op(M, g.op(M, n, n), g.op(M, n, n))
     w = g.op(D, n4, g.op(u.MaterialExpressionDotProduct, n4, g.node(u.MaterialExpressionConstant3Vector, constant=u.LinearColor(1, 1, 1, 1))))
     wx, wy, wz = cm(w, 1, 0, 0), cm(w, 0, 1, 0), cm(w, 0, 0, 1)
+    # Two incommensurate macro layers: the pattern no longer repeats on a visible grid.
+    def macro_at(name, scale, rot):
+        c, s = math.cos(rot), math.sin(rot)
+        x, y = cm(wp, 1, 0, 0), cm(wp, 0, 1, 0)
+        u_ = g.op(A, g.op(M, x, const_b=float(c * scale)), g.op(M, y, const_b=float(-s * scale)))
+        v_ = g.op(A, g.op(M, x, const_b=float(s * scale)), g.op(M, y, const_b=float(c * scale)))
+        app = g.node(u.MaterialExpressionAppendVector); g.link(u_, app, 'A'); g.link(v_, app, 'B')
+        return g.tex(name, lib.load_asset('/Game/GoblinDen/Creatures/T_Creature_Masks'), app)
+    mA = macro_at('MacroA', 1 / 1370., .0)
+    mB = macro_at('MacroB', 1 / 610., .93)
     def box(name, default):
         acc = None
         for ax, wt in (('z', wz), ('y', wy), ('x', wx)):
-            t = g.tex(name if ax == 'z' else '%s_%s' % (name, ax), default, uvs[ax])  # instances set all three to one scan
+            suffix = '' if ax == 'z' else '_' + ax
+            t = g.tex(name + suffix, default, uvs[ax])  # instances set all three to one scan
             term = g.op(M, t, wt, ao='RGB')
             acc = term if acc is None else g.op(A, acc, term)
         return acc
     col = box('Diffuse', scan('cobblestone_floor_001', 'Diffuse'))
     nrm = box('Normal', scan('cobblestone_floor_001', 'nor_dx'))
     rough = box('Rough', scan('cobblestone_floor_001', 'rough'))
-    macro = g.tex('Macro', lib.load_asset('/Game/GoblinDen/Creatures/T_Creature_Masks'),
-                  g.op(M, g.op(A, cm(wp, 1, 1, 0), cm(wp, 0, 0, 1)), g.scalar('MacroScale', 1 / 900)))
+    macro = mA
     luma = g.op(u.MaterialExpressionDotProduct, col, g.node(u.MaterialExpressionConstant3Vector, constant=u.LinearColor(.3, .59, .11, 1)))
     crack = sat(g.op(M, g.op(S, g.scalar('CrackLevel', .3), luma), g.scalar('CrackGain', 5.0)))
     up = sat(g.op(M, g.op(S, cm(n, 0, 0, 1), const_b=.55), const_b=4.0))
     top = sat(g.op(M, g.op(M, up, macro, bo='G'), g.scalar('TopAmount', 0.0)))
     z = cm(wp, 0, 0, 1)
     soot = sat(g.op(M, sat(g.op(D, g.op(S, z, g.scalar('SootStart', 100.0)), g.scalar('SootRange', 200.0))), g.scalar('Soot', 0.0)))
-    base = g.op(M, col, g.vec('Pigment', (1, 1, 1)))
+    shade = g.op(A, g.op(M, cm(mB, 0, 1, 0), const_b=.5), const_b=.75)  # 0.75-1.25 broad light/dark drift hides the tile grid
+    base = g.op(M, g.op(M, col, shade), g.vec('Pigment', (1, 1, 1)))
     base = g.lerp(base, g.vec('CrackTint', (.03, .03, .03)), g.op(M, crack, g.scalar('CrackFill', 0.0)))
     base = g.lerp(base, g.op(M, g.vec('TopTint', (.05, .08, .03)), g.op(A, macro, const_b=.4, ao='R')), top)
     base = g.op(M, base, g.lerp(None, None, soot, const_a=1.0, const_b=.15))
@@ -59,7 +70,8 @@ def stone_master():
     r = g.op(A, g.op(M, cm(rough, 1, 0, 0), g.scalar('RoughScale', .55)), g.scalar('RoughBase', .2))
     g.out(sat(g.op(A, r, g.op(A, g.op(M, top, const_b=.25), g.op(M, crack, const_b=.1)))), 'ROUGHNESS')
     # Live embers in the cracks: only where the macro mask peaks, fading out above GlowHeight.
-    hot = sat(g.op(M, g.op(S, macro, g.scalar('GlowThreshold', .6), ao='R'), const_b=5.0))
+    both = g.op(M, g.op(M, mA, mB, ao='R', bo='R'), const_b=2.0)  # peaks only where both layers agree: sparse, irregular
+    hot = sat(g.op(M, g.op(S, both, g.scalar('GlowThreshold', .6)), const_b=5.0))
     low = sat(g.op(S, None, g.op(D, z, g.scalar('GlowHeight', 10000.0)), const_a=1.0))
     glow = g.op(M, g.op(M, g.op(M, crack, hot), low), g.lerp(None, None, top, const_a=1.0, const_b=0.0))
     g.out(g.op(M, g.vec('CrackGlow', (0, 0, 0)), glow), 'EMISSIVE_COLOR')
@@ -108,3 +120,4 @@ if not ashen.get_editor_property('used_with_instanced_static_meshes'):
 names = ('TVBriarFall0', 'TVBriarFall1', 'TVCrown', 'TVSnag', 'TVPierWrap', 'CESeam0', 'CESeam1', 'CERafter', 'CETree', 'CEPierCollar')
 import_static(names, ROOT / 'ArtSource' / 'Depths', slot_mi, DST)
 open(str(ROOT / 'Saved' / 'depths.txt'), 'w').write('done %d' % len(names))
+from refresh_index import refresh_index; refresh_index()

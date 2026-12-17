@@ -31,3 +31,4 @@ slot_mi = {
 import_static(('BCWreath', 'BCYoke', 'BCGirdle', 'BCWrist', 'BCShin'), ROOT / 'ArtSource' / 'Bosses' / 'BrambleCrown', slot_mi, DST)
 import_static(('LECrown', 'LEYoke', 'LEGirdle', 'LEShackle', 'LEFetter', 'LECrust'), ROOT / 'ArtSource' / 'Bosses' / 'LastEmber', slot_mi, DST)
 print('BOSSES COMPLETE')
+from refresh_index import refresh_index; refresh_index()

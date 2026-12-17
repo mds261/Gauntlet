@@ -119,3 +119,4 @@ for folder, slots in SPEC.items():
         print('CREATURE MI_%s_%s' % (folder, slot))
 print('CREATURES COMPLETE')
 open(str(ROOT / 'Saved' / 'creatures.txt'), 'w').write('done')
+from refresh_index import refresh_index; refresh_index()

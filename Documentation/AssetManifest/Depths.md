@@ -28,6 +28,19 @@ Rootvein Grotto (depth 1) keeps Codex's kit. Depths 2 and 3 now have their own s
 
 In dungeon play, LightScene() gives Cinder Orchard a lower, redder key light through smoke: denser grey-brown height fog with weaker directional inscattering, plus volumetric fog so the braziers and ember cracks glow in the haze. The hall, the menu and the other depths are unchanged. Comparison sheet: `Documentation/VisualQA/CinderLighting_before_after.png`.
 
+## Biome set pieces (review follow-up)
+
+Built by `Tools/Blender/biome_kits.py` (helpers shared with `depth_kits.py` in `kit_lib.py`) and imported by `Tools/Unreal/import_biomes.py`.
+
+| Asset | Use |
+|---|---|
+| OathBrazier | Oath altar at every depth: stepped plinth, bronze bowl, iron cradle, blue crystal flame. Replaces the engine cone. |
+| TVNestRoots / TVNestRib / TVNestHeart | Thornveil nest: briar tangle ring, thorn bracts that open with the nest, seed-pod heart |
+| CENestBase / CENestRib / CENestHeart | Cinder Orchard nest: cracked basalt crust with ember seams and chains, iron-banded basalt teeth, ember core |
+| TVElder / CEChimney | Distant skyline beyond the maze (52 instances at 1.5-3x, shadows off); the Cinder skyline also uses CETree |
+
+- The nest heart keeps an `Emissive` parameter in its first slot because the game pulses it with the nest's heat.
+- `M_DepthStone` now blends two macro layers and a second rotated floor sample, so the floor and the ember glow no longer repeat on the cell grid.
 ## Pipeline
 
 - Blender: `Tools/Blender/depth_kits.py -- ArtSource/Depths`. It also writes `qa_sheet.png` and `DepthKits.blend`.
