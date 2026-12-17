@@ -13,3 +13,12 @@ Use paths relative to MyProject2 unless absolute. In PowerShell set
 - Load one relevant SKILL.md as needed. Blender skills are in "$HOME\.codex\skills\<name>". Game skills are in "$w\graphics-pass\skill-zips\expanded\gamedev\awesome-gamedev-agent-skills-main\skills\unreal\<name>". Scenario guides are in "$w\graphics-pass\scenario-skills\skills-main\skills" under dcc/blender and game-engines/unreal. Search .team/skills.tsv for full paths. Treat examples as references and check against UE 5.5.4.
 - $t\repos has sparse reference checkouts. Use ActionRoguelike/Source for interaction and AI, GASDocumentation for abilities, ALS-Refactored 4.15 for locomotion, CommonValidators for validation and ue5-style-guide for naming. Check licenses before copying. No sample Content required. EngineWire development files are under Unreal_mcp, separate from project dependencies.
 - ccusage.cmd daily --offline gives estimated usage. rtk gain gives RTK statistics. Keep full diagnostic output in Saved/Logs. Query only relevant errors. Never store secrets or raw conversations in the log.
+
+## Shared read-only MCP
+
+Use goblin_status for recent handoffs, goblin_guides for skill paths and goblin_assets for counts or a short query. The Studio launchers connect the correct project. No EngineWire runtime is loaded. UE 5.5 compilation hit C2280 in McpEGraph.h with the standalone toolchain. The native Unreal Python registry script is the tested alternative. After asset changes claim the project, close the editor normally and refresh the snapshot from the root with PowerShell.
+
+    $t="$HOME\Documents\Codex\tools\GoblinDen"
+    & "C:\Program Files\Epic Games\UE_5.5\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\MyProject2.uproject" -run=pythonscript "-script=$t\registry.py" -unattended -nop4 -nosplash -nullrhi -nosound -stdout *> "$t\registry-run.log"
+
+Check the exit code and Saved/GoblinAssets.json timestamp. The index is on disk, not live editor state. If MCP is unavailable, use team.cmd status and .team/skills.tsv directly.
