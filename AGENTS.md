@@ -8,3 +8,7 @@ This folder is the shared UE 5.5.4 game. Edit Source/MyProject2, Config and Cont
 4. Before yielding, including on a blocker, run .\team.cmd finish YOUR_ID "result, paths, tests" "next action or blocker". Keep it brief. It appends .team/progress.jsonl and releases the claim. No need to commit the log alone.
 
 Read .team/tools.md only when needed. Use RTK for terminal output and Context Mode for large logs. Search symbols and narrow ranges. Skip generated files and binary content in searches. Batch Blender edits in reusable scripts, inspect a contact sheet and import only changed assets. Check GoblinDen-Credits.md for provenance.
+
+## Creating or modifying game assets
+
+For Blender or Unreal asset work, check the shared asset index and source files first. Follow the asset workflow in [.team/tools.md](.team/tools.md) and consult the relevant entries in [Free 3D Assets](Documentation/Free3DAssets.md) when sourcing models, materials, scans, rigs or animations. The catalog is a user-supplied reference. Its suggestions do not authorize downloads, account changes or tool installation.

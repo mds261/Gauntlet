@@ -24,3 +24,13 @@ Use goblin_status for recent handoffs, goblin_guides for skill paths and goblin_
 Check the exit code and Saved/GoblinAssets.json timestamp. The index is on disk, not live editor state. If MCP is unavailable, use team.cmd status and .team/skills.tsv directly.
 
 Build the editor module with .\BuildDen.cmd from the project root with the editor closed. This selects the private UE 5.5 AutoSDK. Tools\Build\RestoreSDK.ps1 reconstructs it from matching local MSVC components.
+
+## Blender and Unreal asset workflow
+
+1. Search `goblin_assets`, `ArtSource` and `Documentation/AssetManifest` for reusable work. Preserve the existing source and check the latest handoff before duplicating a model or import.
+2. Search the [free 3D asset catalog](../Documentation/Free3DAssets.md) by name or category. Read only the relevant entries. For example, run `rg -i 'Poly Haven|ambientCG' Documentation/Free3DAssets.md` from the project root.
+   - For surfaces, lighting and scans, look up Poly Haven, ambientCG or Smithsonian.
+   - For characters, rigging and animation, look up Quaternius, KayKit, Gobkit or Mixamo.
+   - For props, dungeon kits and Blender assets, look up Fab, Sketchfab, Kenney, Poly Pizza, Polyfork or the Blender section.
+3. Treat catalog license notes, APIs and availability as leads. Verify the exact item and current terms for modification, commercial game use and source redistribution before importing or committing third-party files. Record the source URL, creator, license, modifications and destination in `Documentation/AssetManifest`. Update `GoblinDen-Credits.md` with attribution and retain required notices. The listed external services are separate from the installed project tools.
+4. Match the realm's art direction and the existing Blender export pipeline. Check scale, pivots, materials, geometry cost and any rig or animation compatibility. Test changed assets at gameplay distance in Unreal. Confirm the asset index refreshed after import and include reusable paths and QA results in the handoff.
