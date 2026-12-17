@@ -137,22 +137,26 @@ void AGoblinDenMode::Tick(float Delta)
     if (FParse::Param(FCommandLine::Get(), TEXT("RootveinQA")))
     {
         static int32 Shot = 0;
+        static int32 QAStage = 0;
+        static FVector QAAt = FVector::ZeroVector;
         ++Shot;
         if (Shot == 1)
         {
+            // -QAStage=N reviews another depth; its boss (phase 4) is framed for its larger size.
+            FParse::Value(FCommandLine::Get(), TEXT("QAStage="), QAStage);
             ClassIndex = 1;
-            LoadStage(0, false, false);
-            if (Nests.IsEmpty()) { FPlatformMisc::RequestExit(false); return; }
+            LoadStage(QAStage, false, false);
+            if (Nests.IsEmpty() && QAStage == 0) { FPlatformMisc::RequestExit(false); return; }
+            QAAt = Nests.IsEmpty() ? Hero.Actor->GetActorLocation() : Nests[0].Center;
             Hero.Actor->SetActorHiddenInGame(true);
             for (FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
         }
-        if (Nests.IsEmpty()) return;
-        const FVector At = Nests[0].Center;
+        const FVector At = QAAt;
         const int32 Phase = (Shot-1)/34;
         const int32 Frame = (Shot-1)%34;
         if (Frame == 0)
         {
-            Nests[0].Actor->SetActorHiddenInGame(Phase != 0);
+            if (!Nests.IsEmpty()) Nests[0].Actor->SetActorHiddenInGame(Phase != 0);
             for (FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
             const bool Wide = Phase == 0;
             if (!Wide) for (FDenFoe& E : Foes)
@@ -162,13 +166,14 @@ void AGoblinDenMode::Tick(float Delta)
                 E.Body.Actor->SetActorLocationAndRotation(At, FRotator(0, 64, 0));
                 break;
             }
-            const FVector Eye = At + (Wide ? FVector(0,915,1040) : FVector(-72,Phase==4 ? 704 : 474,Phase==3 ? 290 : 220));
-            const FVector Focus = At + FVector(0,0,Wide ? 60 : Phase==3 ? 119 : 81);
+            const float Scale = QAStage > 0 && Phase == 4 ? 1.8f : 1.f;
+            const FVector Eye = At + (Wide ? FVector(0,915,1040) : FVector(-72,Phase==4 ? 704 : 474,Phase==3 ? 290 : 220))*Scale;
+            const FVector Focus = At + FVector(0,0,Wide ? 60 : Phase==3 ? 119 : 81)*Scale;
             View->SetActorLocationAndRotation(Eye, (Focus-Eye).Rotation());
         }
         Rehearse(1.f/30.f);
         if (Frame == 29)
-            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),FString::Printf(TEXT("Rootvein%d.png"),Phase)), false, false);
+            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),(QAStage ? FString::Printf(TEXT("Depth%d_%d.png"),QAStage,Phase) : FString::Printf(TEXT("Rootvein%d.png"),Phase))), false, false);
         if (Shot >= 170) FPlatformMisc::RequestExit(false);
         return;
     }

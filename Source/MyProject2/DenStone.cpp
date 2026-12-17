@@ -96,6 +96,10 @@ void AGoblinDenMode::ConfigureAssets()
         TEXT("RVCairnBrow"), TEXT("RVCairnYoke"), TEXT("RVMatronFace"), TEXT("RVMatronBrood")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Rootvein"),Name)))
             Shapes.Add(Name,Part);
+    for (const TCHAR* Name : {TEXT("BCWreath"), TEXT("BCYoke"), TEXT("BCGirdle"), TEXT("BCWrist"), TEXT("BCShin"),
+        TEXT("LECrown"), TEXT("LEYoke"), TEXT("LEGirdle"), TEXT("LEShackle"), TEXT("LEFetter"), TEXT("LECrust")})
+        if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Bosses"),Name)))
+            Shapes.Add(Name,Part);
     for (const TCHAR* Name : {TEXT("MI_Grotto"), TEXT("MI_Obsidian"), TEXT("MI_Chitin"), TEXT("MI_Amber"), TEXT("MI_Peat")})
         if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Rootvein"),Name)))
             Surfaces.Add(Name,Mat);
@@ -1288,6 +1292,32 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
                 if (auto* Mat=Surfaces.FindRef(Key).Get()) DisplayRig->SetMaterialByName(Slot,Mat);
             }
         }
+        else if (Folder==TEXT("Crown") && Shapes.Contains(TEXT("BCWreath")))
+        {
+            // Bramble Crown: briar crown, collar and girdle; vines on both forearms and shins.
+            Fit(TEXT("BCWreath"),TEXT("Head"),Ratio,FVector::ZeroVector);
+            Fit(TEXT("BCYoke"),TEXT("Chest"),Ratio,FVector::ZeroVector);
+            Fit(TEXT("BCGirdle"),TEXT("Hips"),Ratio,FVector::ZeroVector);
+            for (const TCHAR* Side : {TEXT("L"),TEXT("R")})
+            {
+                Fit(TEXT("BCWrist"),FName(*FString::Printf(TEXT("Forearm_%s"),Side)),Ratio,FVector::ZeroVector);
+                Fit(TEXT("BCShin"),FName(*FString::Printf(TEXT("Shin_%s"),Side)),Ratio,FVector::ZeroVector);
+            }
+        }
+        else if (Folder==TEXT("Ember") && Shapes.Contains(TEXT("LECrown")))
+        {
+            // The Last Ember: iron crown under its great horns, collar and girdle; fetters and basalt crust on both sides.
+            Fit(TEXT("DiademEmber"),TEXT("Head"),1.f,FVector::ZeroVector);
+            Fit(TEXT("LECrown"),TEXT("Head"),Ratio,FVector::ZeroVector);
+            Fit(TEXT("LEYoke"),TEXT("Chest"),Ratio,FVector::ZeroVector);
+            Fit(TEXT("LEGirdle"),TEXT("Hips"),Ratio,FVector::ZeroVector);
+            for (const TCHAR* Side : {TEXT("L"),TEXT("R")})
+            {
+                Fit(TEXT("LEShackle"),FName(*FString::Printf(TEXT("Forearm_%s"),Side)),Ratio,FVector::ZeroVector);
+                Fit(TEXT("LEFetter"),FName(*FString::Printf(TEXT("Shin_%s"),Side)),Ratio,FVector::ZeroVector);
+                Fit(TEXT("LECrust"),FName(*FString::Printf(TEXT("Arm_%s"),Side)),Ratio,FVector::ZeroVector);
+            }
+        }
         else Fit(FName(*(TEXT("Diadem")+Folder)),TEXT("Head"),Heavy || Scout ? Ratio : 1.f,FVector(0,0,Folder==TEXT("Archer") ? 5 : 0));
         const bool Tailored = Scout || Folder == TEXT("Mage");
         if (Tailored)
@@ -1306,7 +1336,9 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
             Fit(FName(*(Folder+TEXT("Mantle"))),Scout ? TEXT("Spine01") : TEXT("spine_03"),Ratio,FVector(0,0,-2));
             Fit(FName(*(Folder+TEXT("Belt"))),Scout ? TEXT("Hips") : TEXT("pelvis"),Ratio,FVector(0,0,6));
         }
-        if (Heavy || Scout || (Beast && !(Folder==TEXT("Cyclops") && Shapes.Contains(TEXT("RVCairnYoke")))))
+        const bool Kitted = (Folder==TEXT("Cyclops") && Shapes.Contains(TEXT("RVCairnYoke")))
+            || (Folder==TEXT("Crown") && Shapes.Contains(TEXT("BCWreath"))) || (Folder==TEXT("Ember") && Shapes.Contains(TEXT("LECrown")));
+        if (Heavy || Scout || (Beast && !Kitted))
         {
             const FName Armor = Tailored ? FName(*(Folder+TEXT("Guard"))) : FName(Beast ? TEXT("WardenPauldron") : TEXT("PlatePauldron"));
             const float Width = Beast ? Height*.178f : Height*.119f;

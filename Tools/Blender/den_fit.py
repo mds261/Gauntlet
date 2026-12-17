@@ -260,7 +260,7 @@ def cape(name, out, ratio, collar, length, wtop, wbot, matf, tears, bvh, seed=3,
     rig.matrix_world = Frame(world.to_w(off), 1 / ratio).matrix()
     return rig
 
-def qa(out, close_z, close_scale=62, size=(420, 700)):
+def qa(out, close_z, close_scale=62, size=(420, 700), full_z=92, full_scale=210):
     scene = bpy.context.scene
     for eng in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE', 'CYCLES'):
         try: scene.render.engine = eng; break
@@ -274,7 +274,7 @@ def qa(out, close_z, close_scale=62, size=(420, 700)):
     cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam')); scene.collection.objects.link(cam); scene.camera = cam
     cam.data.type = 'ORTHO'; scene.render.resolution_x, scene.render.resolution_y = size
     shots = []
-    for nme, ang, zc, sc in [('front', 0, 92, 210), ('34', 40, 92, 210), ('side', 90, 92, 210), ('back', 180, 92, 210), ('close', 25, close_z, close_scale)]:
+    for nme, ang, zc, sc in [('front', 0, full_z, full_scale), ('34', 40, full_z, full_scale), ('side', 90, full_z, full_scale), ('back', 180, full_z, full_scale), ('close', 25, close_z, close_scale)]:
         d = RT @ Vector((cos(radians(ang)), sin(radians(ang)), .12)); tgt = Vector((0, 0, zc))
         cam.location = tgt + d * 500; cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler()
         cam.data.ortho_scale = sc; scene.render.filepath = str(Path(out) / ('qa_' + nme + '.png'))
@@ -303,11 +303,14 @@ def chain(*bvhs): S['chain'] = bvhs
 
 def pt(bvh, O, Ax, h, th, off, ref=FWD, inside=False, sym=False):
     """Surface point with fallbacks: the given region, then S['chain'], then the first wall out from the axis."""
-    for b in (bvh,) + tuple(S.get('chain', ())):
+    for b in (bvh,) + tuple(S.get('chain', ())) + ('inside',):
         try:
-            G, D = cyl(b, O, Ax, [h], [th], off, ref, inside, sym); return G[0][0], D[0][0]
+            G, D = cyl(region(), O, Ax, [h], [th], off, ref, True, sym) if b == 'inside' else cyl(b, O, Ax, [h], [th], off, ref, inside, sym)
+            axis = Vector(O) + Vector(Ax).normalized() * h; S['last_r'] = (G[0][0] - axis).length - off
+            return G[0][0], D[0][0]
         except RuntimeError: pass
-    G, D = cyl(region(), O, Ax, [h], [th], off, ref, True, sym); return G[0][0], D[0][0]
+    _, U, V = basis(Ax, ref); d = U * cos(th) + V * sin(th)  # nothing hit: keep the previous radius
+    return Vector(O) + Vector(Ax).normalized() * h + d * (S.get('last_r', 6.0) + off), d
 
 def panel(A, bvh, O, Ax, ths, lo, hi, off, thick, mat, rows=10, ref=FWD, sym=False, seam=None, inside=False):
     """Conformed panel between lo(th) and hi(th) along the axis; scalloped lo/hi give leaf-cut or torn edges."""
@@ -402,12 +405,34 @@ def thorns(A, pts, normals, mat, every=3, length=1.6, r=.32):
         tip = p + (n + Vector((random.uniform(-.4, .4), random.uniform(-.4, .4), random.uniform(0, .5)))).normalized() * length
         sweep(A, [p, p.lerp(tip, .5), tip], ring(r, 5), mat, up=Vector((.2, .3, .93)), scales=[1, .55, .08])
 
-def limb(name):
+def limb(name, to=None):
     """Cast axis through the cross-section centroids of a limb (bones can sit near the skin), starting level with the bone head."""
-    h, t = bone(name), bone(name, True); ax = t - h; L = ax.length; ax = ax / L
+    h, t = bone(name), (bone(to) if to else bone(name, True)); ax = t - h; L = ax.length; ax = ax / L
     pts = [c for c, d in zip(S['co'], S['dom']) if d == name]
     def cen(a, b):
         sel = [p for p in pts if a <= (p - h).dot(ax) / L <= b]
         return sum(sel, Vector()) / len(sel) if sel else h + ax * L * (a + b) / 2
     c0, c1 = cen(.15, .35), cen(.65, .85)
     A = (c1 - c0).normalized(); return c0 - A * (c0 - h).dot(ax), A
+
+def link(A, c, along, side, mat, length=2.6, width=1.6, r=.32):
+    """One chain link centred at c, long axis along, loop plane spanned by along and side."""
+    along, side = Vector(along).normalized(), Vector(side).normalized()
+    loop_frame(A, Vector(c), along, side, length, width, mat, r)
+
+def chain_path(A, p0, p1, sag, mat, pitch=2.0, **kw):
+    """Links hanging from p0 to p1 with a parabolic sag (cm, downward)."""
+    p0, p1 = Vector(p0), Vector(p1); n = max(2, int((p0 - p1).length / pitch) + 1)
+    pts = [p0.lerp(p1, t) - UP * sag * 4 * t * (1 - t) for t in np.linspace(0, 1, n)]
+    for i, p in enumerate(pts):
+        t = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
+        sd = t.cross(UP if abs(t.z) < .9 else LEFT).normalized()
+        link(A, p, t, sd if i % 2 else t.cross(sd), mat, **kw)
+
+def shard(A, base, tip, width, mat, facets=5, seed=0):
+    """Faceted crystal or rock spike from base to tip."""
+    rng = random.Random(seed); base, tip = Vector(base), Vector(tip); ax = (tip - base).normalized()
+    u = ax.cross(UP if abs(ax.z) < .9 else LEFT).normalized(); v = ax.cross(u)
+    ring0 = [base + (u * cos(a) + v * sin(a)) * width * rng.uniform(.75, 1.1) for a in np.linspace(0, tau, facets, endpoint=False)]
+    mid = [base.lerp(tip, .55) + (p - base) * .55 for p in ring0]
+    loft(A, [ring0, mid, [tip + (p - base) * .02 for p in ring0]], mat)
