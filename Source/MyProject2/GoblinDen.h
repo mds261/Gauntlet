@@ -177,7 +177,7 @@ private:
     }
     bool HasSeal(int32 I) const { return (Relics & (1<<(2*I+1)))!=0; }
     void MakeDungeon();
-    void LightScene();
+    void LightScene(bool InMenu);
     void Beam(AActor* Fixture, FVector At, FRotator Aim, FLinearColor Color, float Intensity);
     void UpdateCamera(float Delta, bool Snap = false);
     void PlayReel(float Delta);

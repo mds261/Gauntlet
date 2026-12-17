@@ -132,6 +132,47 @@ void AGoblinDenMode::Tick(float Delta)
         PlayReel(Delta);
         return;
     }
+#if !UE_BUILD_SHIPPING
+    // A deterministic art review in the real level. No save data or normal input is touched.
+    if (FParse::Param(FCommandLine::Get(), TEXT("RootveinQA")))
+    {
+        static int32 Shot = 0;
+        ++Shot;
+        if (Shot == 1)
+        {
+            ClassIndex = 1;
+            LoadStage(0, false, false);
+            if (Nests.IsEmpty()) { FPlatformMisc::RequestExit(false); return; }
+            Hero.Actor->SetActorHiddenInGame(true);
+            for (FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
+        }
+        if (Nests.IsEmpty()) return;
+        const FVector At = Nests[0].Center;
+        const int32 Phase = (Shot-1)/34;
+        const int32 Frame = (Shot-1)%34;
+        if (Frame == 0)
+        {
+            Nests[0].Actor->SetActorHiddenInGame(Phase != 0);
+            for (FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
+            const bool Wide = Phase == 0;
+            if (!Wide) for (FDenFoe& E : Foes)
+            {
+                if (E.Type != Phase-1) continue;
+                E.Body.Actor->SetActorHiddenInGame(false);
+                E.Body.Actor->SetActorLocationAndRotation(At, FRotator(0, 64, 0));
+                break;
+            }
+            const FVector Eye = At + (Wide ? FVector(0,915,1040) : FVector(-72,Phase==4 ? 704 : 474,Phase==3 ? 290 : 220));
+            const FVector Focus = At + FVector(0,0,Wide ? 60 : Phase==3 ? 119 : 81);
+            View->SetActorLocationAndRotation(Eye, (Focus-Eye).Rotation());
+        }
+        Rehearse(1.f/30.f);
+        if (Frame == 29)
+            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),FString::Printf(TEXT("Rootvein%d.png"),Phase)), false, false);
+        if (Shot >= 170) FPlatformMisc::RequestExit(false);
+        return;
+    }
+#endif
     if (FParse::Param(FCommandLine::Get(), TEXT("DenShot")))
     {
         static int32 Frame = 0;
@@ -259,7 +300,7 @@ void AGoblinDenMode::LoadStage(int32 Stage, bool InMenu, bool Hall)
     if (InHall) { HeroPosition=FVector(0,315,0); MakeHall(); }
     else MakeDungeon();
     if (InMenu) for (FDenFoe& Foe : Foes) Foe.Body.Actor->SetActorHiddenInGame(true);
-    LightScene();
+    LightScene(InMenu);
     Screen = InMenu ? 0 : 1;
     MakeHero();
     const TCHAR* Music[] = {TEXT("music_descent"),TEXT("music_thornveil"),TEXT("music_woodland")};

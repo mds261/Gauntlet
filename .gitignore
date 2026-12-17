@@ -18,3 +18,4 @@
 .team/*.tmp
 .env
 .env.*
+/Tools/**/__pycache__/

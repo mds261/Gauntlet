@@ -91,6 +91,14 @@ void AGoblinDenMode::ConfigureAssets()
     for (const TCHAR* Name : Castings)
         if (auto* CastMesh = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Cathedral"),Name)))
             Shapes.Add(Name,CastMesh);
+    for (const TCHAR* Name : {TEXT("RVBank0"), TEXT("RVBank1"), TEXT("RVDrift"), TEXT("RVFemur"), TEXT("RVTibia"), TEXT("RVValve"), TEXT("RVBower"), TEXT("RVClutch"),
+        TEXT("RVBlindSkull"), TEXT("RVBlindMantle"), TEXT("RVTideFrill"), TEXT("RVTideGlands"),
+        TEXT("RVCairnBrow"), TEXT("RVCairnYoke"), TEXT("RVMatronFace"), TEXT("RVMatronBrood")})
+        if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Rootvein"),Name)))
+            Shapes.Add(Name,Part);
+    for (const TCHAR* Name : {TEXT("MI_Grotto"), TEXT("MI_Obsidian"), TEXT("MI_Chitin"), TEXT("MI_Amber"), TEXT("MI_Peat")})
+        if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Rootvein"),Name)))
+            Surfaces.Add(Name,Mat);
     for (const TCHAR* Key : {TEXT("hit"),TEXT("swing"),TEXT("bow"),TEXT("magic"),TEXT("hurt"),TEXT("dodge"),TEXT("coin"),
          TEXT("potion"),TEXT("boss"),TEXT("death"),TEXT("stairs"),TEXT("nest_collapse"),TEXT("shield_skill"),TEXT("shadow_skill"),
          TEXT("fan_skill"),TEXT("frost_skill"),TEXT("oath_fury"),TEXT("music_descent"),TEXT("music_thornveil"),TEXT("music_woodland")})
@@ -186,7 +194,7 @@ void AGoblinDenMode::Beam(AActor* Fixture, FVector At, FRotator Aim, FLinearColo
     Spot->SetWorldRotation(Aim);
 }
 
-void AGoblinDenMode::LightScene()
+void AGoblinDenMode::LightScene(bool InMenu)
 {
     AActor* Rig = Group(TEXT("Three point"), FVector::ZeroVector);
     auto Direct = [&](const TCHAR* Name, float Intensity, FLinearColor Color, FRotator Aim, bool Shadows)
@@ -204,9 +212,10 @@ void AGoblinDenMode::LightScene()
         Light->RegisterComponent();
     };
     // Candle key from the upper left, cool fill opposite, warm rim behind the figure.
-    Direct(TEXT("LGT_Key"), 4.4f, FLinearColor(1.f, .58f, .28f), FRotator(-50, 38, 0), true);
+    const bool Grotto = Level==0 && !InHall && !InMenu;
+    Direct(TEXT("LGT_Key"), Grotto ? 3.25f : 4.4f, Grotto ? FLinearColor(.95f,.79f,.62f) : FLinearColor(1.f, .58f, .28f), FRotator(-50, 38, 0), true);
     Direct(TEXT("LGT_Fill"), 1.15f, ColdColor[Level] * 1.8f, FRotator(-28, -142, 0), false);
-    Direct(TEXT("LGT_Rim"), 2.6f, FLinearColor(1.f, .74f, .42f), FRotator(-14, 168, 0), false);
+    Direct(TEXT("LGT_Rim"), Grotto ? 1.68f : 2.6f, FLinearColor(1.f, .74f, .42f), FRotator(-14, 168, 0), false);
     AExponentialHeightFog* Fog = GetWorld()->SpawnActor<AExponentialHeightFog>();
     StageActors.Add(Fog);
     UExponentialHeightFogComponent* Haze = Fog->GetComponent();
@@ -309,7 +318,7 @@ void AGoblinDenMode::MakeDungeon()
     const FName Slate = Level==1 ? TEXT("ThornSlate") : Level==2 ? TEXT("AshSlate") : TEXT("BlackSlate");
     const FName Organic = Level==2 ? TEXT("Ash") : TEXT("Moss");
     const FName Warm = Level==1 ? TEXT("Jade") : TEXT("Gold");
-    const FName Pavement[]={TEXT("VigilPaver0"),TEXT("VigilPaver1"),TEXT("VigilPaver2")};
+    const FName Pavement[]={Surfaces.Contains(TEXT("MI_Grotto")) ? TEXT("MI_Grotto") : TEXT("VigilPaver0"),TEXT("VigilPaver1"),TEXT("VigilPaver2")};
     AActor* Bed = Group(TEXT("Dungeon floor and foundation"),FVector::ZeroVector);
     AActor* Masonry = Group(TEXT("Hand-laid masonry"),FVector::ZeroVector);
     AActor* Detail = Group(TEXT("Dungeon dressing"),FVector::ZeroVector);
@@ -370,7 +379,7 @@ void AGoblinDenMode::MakeDungeon()
                     const float Spread=Art.FRandRange(78,118);
                     const FVector Origin=At+FVector(Art.FRandRange(-48,48),Art.FRandRange(-48,48),1);
                     const FVector Foot=Origin-Lean.Vector()*Spread*1.09;
-                    Place(Detail,TEXT("RootSpur"),NAME_None,Origin,FVector(Spread),Lean);
+                    Place(Detail,Level==0 && Shapes.Contains(TEXT("RVDrift")) ? TEXT("RVDrift") : TEXT("RootSpur"),NAME_None,Origin,FVector(Spread),Lean);
                     Place(Detail,TEXT("ShaleFall"),NAME_None,Foot,FVector(112,119,95),Lean);
                     Place(Detail,TEXT("AutumnDrift"),NAME_None,Foot+FVector(0,0,2),FVector(137),Lean,false);
                     if(Level!=2) Place(Detail,TEXT("VesperFern"),NAME_None,Foot,FVector(72,38,59),Lean);
@@ -419,6 +428,17 @@ void AGoblinDenMode::MakeDungeon()
             {
                 const FVector Front = South ? FVector::RightVector : East ? FVector::ForwardVector : -FVector::ForwardVector;
                 Place(Masonry,TEXT("Lancet"),NAME_None,At+Front*166,FVector(100,100,WallHeight*.443f),Front.Rotation());
+            }
+            // Water seeps along vertical seams. No gameplay RNG consumption or blocking collision.
+            if (Level==0 && (South || East || West) && WallHeight>150)
+            {
+                const int32 Hash = (X*17 + Y*37 + X*Y*11) % 97;
+                const FName Bank = Hash%2 ? TEXT("RVBank0") : TEXT("RVBank1");
+                const FVector Out = South ? FVector::RightVector : East ? FVector::ForwardVector : -FVector::ForwardVector;
+                const FVector Side = FVector::CrossProduct(FVector::UpVector,Out);
+                const float Lateral = (Hash%2 ? 1.f : -1.f)*(65.f+Hash%74);
+                if (Hash%5!=0 && Shapes.Contains(Bank))
+                    Place(Detail,Bank,NAME_None,At+Out*164+Side*Lateral,FVector(82+Hash%27,73+Hash%40,WallHeight*(Hash%3 ? .37f : .23f)),Out.Rotation());
             }
             if (South && WallHeight>200 && (X+Y)%3==1 && (X+3*Y)%7!=0)
                 Place(Detail,TEXT("SunPennant"),NAME_None,At+FVector(0,176,WallHeight-14),FVector(100),FRotator(0,90,0));
@@ -1171,7 +1191,7 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
             }
         }
         // Align in the reference pose, then let the bone drive each rigid piece during animation.
-        const auto Fit = [&](FName Shape, FName Bone, float Scale, FVector Offset)
+        const auto Fit = [&](FName Shape, FName Bone, float Scale, FVector Offset, FName Tip = NAME_None)
         {
             const int32 Index = Mesh->GetBoneIndex(Bone);
             if (Index == INDEX_NONE || !Shapes.Contains(Shape))
@@ -1183,7 +1203,17 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
             FTransform Bind = Skeleton.GetRefBonePose()[Index];
             for (int32 Parent = Skeleton.GetParentIndex(Index); Parent != INDEX_NONE; Parent = Skeleton.GetParentIndex(Parent))
                 Bind *= Skeleton.GetRefBonePose()[Parent];
-            const FQuat Local = Bind.GetRotation().Inverse() * Mesh->GetRelativeRotation().Quaternion().Inverse();
+            FQuat Local = Bind.GetRotation().Inverse() * Mesh->GetRelativeRotation().Quaternion().Inverse();
+            if (!Tip.IsNone())
+            {
+                const int32 End = Mesh->GetBoneIndex(Tip);
+                if (End == INDEX_NONE || Skeleton.GetParentIndex(End) != Index) return;
+                const FVector Span = Mesh->GetRelativeRotation().RotateVector(
+                    Bind.TransformVector(Skeleton.GetRefBonePose()[End].GetTranslation())) * Ratio;
+                if (Span.IsNearlyZero()) return;
+                Scale = Span.Size() * .01f;
+                Local = Local * FRotationMatrix::MakeFromXZ(Span,FVector::UpVector).ToQuat();
+            }
             auto* Part = Piece(Result.Actor,Shape,NAME_None,Position,FVector(100));
             Part->AttachToComponent(DisplayRig,FAttachmentTransformRules::SnapToTargetNotIncludingScale,Bone);
             Part->SetAbsolute(false,false,true);
@@ -1224,6 +1254,40 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
             for (const TCHAR* Arm : {TEXT("Arm_L"),TEXT("Arm_R")})
                 Fit(TEXT("IronjawGuard"),Arm,Ratio,FVector::ZeroVector);
         }
+        else if (Folder==TEXT("Stalker") && Shapes.Contains(TEXT("RVBlindSkull")))
+        {
+            Fit(TEXT("RVBlindSkull"),TEXT("Head"),Ratio,FVector::ZeroVector);
+            Fit(TEXT("RVBlindMantle"),TEXT("Chest"),Ratio,FVector::ZeroVector);
+        }
+        else if (Folder==TEXT("Spitter") && Shapes.Contains(TEXT("RVTideFrill")))
+        {
+            Fit(TEXT("RVTideFrill"),TEXT("Head"),Ratio,FVector::ZeroVector);
+            Fit(TEXT("RVTideGlands"),TEXT("Chest"),Ratio,FVector::ZeroVector);
+        }
+        else if (Folder==TEXT("Cyclops") && Shapes.Contains(TEXT("RVCairnBrow")))
+        {
+            Fit(TEXT("RVCairnBrow"),TEXT("Head"),Ratio,FVector::ZeroVector);
+            Fit(TEXT("RVCairnYoke"),TEXT("Chest"),Ratio,FVector::ZeroVector);
+        }
+        else if (Folder==TEXT("Broodmother") && Shapes.Contains(TEXT("RVMatronFace")))
+        {
+            Fit(TEXT("RVMatronFace"),TEXT("Head"),1.f,FVector::ZeroVector);
+            Fit(TEXT("RVMatronBrood"),TEXT("Abdomen_1"),1.f,FVector::ZeroVector);
+            for (int32 Pair=1; Pair<=4; ++Pair)
+                for (const TCHAR* Side : {TEXT("L"),TEXT("R")})
+                {
+                    const FString Leg = FString::Printf(TEXT("Leg_%d_%s"),Pair,Side);
+                    const FName Knee(*(Leg+TEXT("b")));
+                    Fit(TEXT("RVFemur"),FName(*(Leg+TEXT("a"))),1.f,FVector::ZeroVector,Knee);
+                    Fit(TEXT("RVTibia"),Knee,1.f,FVector::ZeroVector,FName(*(Leg+TEXT("c"))));
+                }
+            for (FName Slot : Mesh->GetMaterialSlotNames())
+            {
+                const FName Key = Slot==TEXT("Eye") ? TEXT("MI_Amber") : Slot==TEXT("Shell") ? TEXT("MI_Chitin")
+                    : Slot==TEXT("Hair") ? TEXT("MI_Peat") : TEXT("MI_Obsidian");
+                if (auto* Mat=Surfaces.FindRef(Key).Get()) DisplayRig->SetMaterialByName(Slot,Mat);
+            }
+        }
         else Fit(FName(*(TEXT("Diadem")+Folder)),TEXT("Head"),Heavy || Scout ? Ratio : 1.f,FVector(0,0,Folder==TEXT("Archer") ? 5 : 0));
         const bool Tailored = Scout || Folder == TEXT("Mage");
         if (Tailored)
@@ -1242,7 +1306,7 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
             Fit(FName(*(Folder+TEXT("Mantle"))),Scout ? TEXT("Spine01") : TEXT("spine_03"),Ratio,FVector(0,0,-2));
             Fit(FName(*(Folder+TEXT("Belt"))),Scout ? TEXT("Hips") : TEXT("pelvis"),Ratio,FVector(0,0,6));
         }
-        if (Heavy || Scout || Beast)
+        if (Heavy || Scout || (Beast && !(Folder==TEXT("Cyclops") && Shapes.Contains(TEXT("RVCairnYoke")))))
         {
             const FName Armor = Tailored ? FName(*(Folder+TEXT("Guard"))) : FName(Beast ? TEXT("WardenPauldron") : TEXT("PlatePauldron"));
             const float Width = Beast ? Height*.178f : Height*.119f;

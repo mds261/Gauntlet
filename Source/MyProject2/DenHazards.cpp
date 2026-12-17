@@ -278,16 +278,16 @@ void AGoblinDenMode::MakeNest(FIntPoint Cell, FName Ground)
     }
     Nest.Actor = Group(TEXT("Brood reliquary"),At);
     Piece(Nest.Actor,TEXT("VesperSpoor"),NAME_None,At,FVector(105),Nest.Opening.Rotation(),false);
-    Piece(Nest.Actor,TEXT("BroodRoots"),NAME_None,At,FVector(100),Nest.Opening.Rotation());
+    Piece(Nest.Actor,Level==0 && Shapes.Contains(TEXT("RVBower")) ? TEXT("RVBower") : TEXT("BroodRoots"),NAME_None,At,FVector(100),Nest.Opening.Rotation());
     for (int32 I=0; I<7; ++I)
     {
         const FVector Ray = Nest.Opening.RotateAngleAxis(28.f+I*50.f,FVector::UpVector);
-        auto* Rib = Piece(Nest.Actor,TEXT("BroodRib"),NAME_None,At+Ray*67+FVector(0,0,6),
+        auto* Rib = Piece(Nest.Actor,Level==0 && Shapes.Contains(TEXT("RVValve")) ? TEXT("RVValve") : TEXT("BroodRib"),NAME_None,At+Ray*67+FVector(0,0,6),
             FVector(100,96,Art.FRandRange(91,105)),FRotator(0,Ray.Rotation().Yaw+180,0));
         Nest.Ribs.Add(Rib);
         Nest.ClosedRibs.Add(Rib->GetRelativeRotation());
     }
-    Nest.Heart = Piece(Nest.Actor,TEXT("BroodHeart"),NAME_None,At+FVector(0,0,14),FVector(100));
+    Nest.Heart = Piece(Nest.Actor,Level==0 && Shapes.Contains(TEXT("RVClutch")) ? TEXT("RVClutch") : TEXT("BroodHeart"),NAME_None,At+FVector(0,0,14),FVector(100));
     Nest.Veins = UMaterialInstanceDynamic::Create(Nest.Heart->GetMaterial(0),Nest.Actor);
     Nest.Veins->SetVectorParameterValue(TEXT("Color"),FLinearColor(.20f,.047f,.031f));
     Nest.Veins->SetScalarParameterValue(TEXT("Roughness"),.37f);
