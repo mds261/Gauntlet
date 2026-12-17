@@ -1,0 +1,186 @@
+﻿[
+    {
+        "id":  "monastery_stone_floor",
+        "url":  "https://polyhaven.com/a/monastery_stone_floor",
+        "authors":  [
+                        "Amal Kumar"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       1799.9999523162842,
+                       1799.9999523162842
+                   ],
+        "albedo":  0.0989
+    },
+    {
+        "id":  "worn_tile_floor",
+        "url":  "https://polyhaven.com/a/worn_tile_floor",
+        "authors":  [
+                        "Dimitrios Savva"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       2000,
+                       2000
+                   ],
+        "albedo":  0.0586
+    },
+    {
+        "id":  "medieval_blocks_05",
+        "url":  "https://polyhaven.com/a/medieval_blocks_05",
+        "authors":  [
+                        "Rob Tuytel"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       2000,
+                       2000
+                   ],
+        "albedo":  0.2629
+    },
+    {
+        "id":  "stony_dirt_path",
+        "url":  "https://polyhaven.com/a/stony_dirt_path",
+        "authors":  [
+                        "eye-candy.xyz"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       2170.0000762939453,
+                       2170.0000762939453
+                   ],
+        "albedo":  0.0381
+    },
+    {
+        "id":  "forest_ground_04",
+        "url":  "https://polyhaven.com/a/forest_ground_04",
+        "authors":  [
+                        "Rob Tuytel",
+                        "Rico Cilliers"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       3150.0000953674316,
+                       3150.0000953674316
+                   ],
+        "albedo":  0.1074
+    },
+    {
+        "id":  "rock_tile_floor",
+        "url":  "https://polyhaven.com/a/rock_tile_floor",
+        "authors":  [
+                        "Charlotte Baglioni"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       1960.0000381469727,
+                       1960.0000381469727
+                   ],
+        "albedo":  0.2788
+    },
+    {
+        "id":  "castle_wall_varriation",
+        "url":  "https://polyhaven.com/a/castle_wall_varriation",
+        "authors":  [
+                        "Rob Tuytel"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       2000,
+                       2000
+                   ],
+        "albedo":  0.227
+    },
+    {
+        "id":  "burned_ground_01",
+        "url":  "https://polyhaven.com/a/burned_ground_01",
+        "authors":  [
+                        "Rob Tuytel"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       1000,
+                       1000
+                   ],
+        "albedo":  0.1007
+    },
+    {
+        "id":  "volcanic_rock_tiles",
+        "url":  "https://polyhaven.com/a/volcanic_rock_tiles",
+        "authors":  [
+                        "Charlotte Baglioni"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       1800.0000715255737,
+                       1800.0000715255737
+                   ],
+        "albedo":  0.0371
+    },
+    {
+        "id":  "volcanic_herringbone_01",
+        "url":  "https://polyhaven.com/a/volcanic_herringbone_01",
+        "authors":  [
+                        "Charlotte Baglioni"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       1800.0000715255737,
+                       1800.0000715255737
+                   ],
+        "albedo":  0.0646
+    },
+    {
+        "id":  "dark_brick_wall",
+        "url":  "https://polyhaven.com/a/dark_brick_wall",
+        "authors":  [
+                        "Dario Barresi",
+                        "Dimitrios Savva"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       1049.9998331069946,
+                       1049.9999523162842
+                   ],
+        "albedo":  0.0783
+    },
+    {
+        "id":  "dark_rock",
+        "url":  "https://polyhaven.com/a/dark_rock",
+        "authors":  [
+                        "Amal Kumar"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       2421.1976528167725,
+                       2421.199083328247
+                   ],
+        "albedo":  0.0085
+    },
+    {
+        "id":  "old_planks_02",
+        "url":  "https://polyhaven.com/a/old_planks_02",
+        "authors":  [
+                        "Rob Tuytel"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       2000,
+                       2000
+                   ],
+        "albedo":  0.0941
+    },
+    {
+        "id":  "rusty_metal_02",
+        "url":  "https://polyhaven.com/a/rusty_metal_02",
+        "authors":  [
+                        "Rob Tuytel"
+                    ],
+        "license":  "CC0",
+        "size_m":  [
+                       1000,
+                       1000
+                   ],
+        "albedo":  0.3059
+    }
+]

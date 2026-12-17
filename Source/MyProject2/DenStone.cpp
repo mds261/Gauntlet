@@ -360,12 +360,31 @@ void AGoblinDenMode::MakeDungeon()
     FName Ground = Pavement[Level];
     if (IsExpedition())
     {
-        Slate = Tinted(Slate,TEXT("MoodWall"),Mood().Stone);
-        Ground = Tinted(Ground,TEXT("MoodGround"),Mood().Stone);
+        // Each floor has its own scanned ground and wall (Tools/Unreal/import_scans.py); only this floor's pair loads.
+        const int32 Floor = FMath::Clamp(Level*5+FloorIndex,0,14);
+        const auto Scan = [&](const TCHAR* Kind,FName& Into)
+        {
+            const FString Name = FString::Printf(TEXT("MI_%s%02d"),Kind,Floor);
+            if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/GoblinDen/Scans/%s.%s"),*Name,*Name)))
+            {
+                Surfaces.Add(*Name,Mat);
+                Into = *Name;
+                return true;
+            }
+            return false;
+        };
+        if (!Scan(TEXT("Wall"),Slate)) Slate = Tinted(Slate,TEXT("MoodWall"),Mood().Stone);
+        if (!Scan(TEXT("Floor"),Ground)) Ground = Tinted(Ground,TEXT("MoodGround"),Mood().Stone);
     }
     const FLinearColor Fire = IsExpedition() ? Mood().Lamp : FireColor[Level];
     // The void under and around the maze is a dark, mood-tinted bed that melts into the fog.
-    const FName VoidBed = IsExpedition() ? Tinted(TEXT("Void"),TEXT("MoodVoid"),Mood().Fog*.16f) : FName(TEXT("Void"));
+    FName VoidBed = IsExpedition() ? Tinted(TEXT("Void"),TEXT("MoodVoid"),Mood().Fog*.16f) : FName(TEXT("Void"));
+    if (IsExpedition())
+        if (UMaterialInterface* Rock = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/GoblinDen/Scans/MI_Bedrock.MI_Bedrock")))
+        {
+            Surfaces.Add(TEXT("MI_Bedrock"),Rock);
+            VoidBed = Tinted(TEXT("MI_Bedrock"),TEXT("MoodBedrock"),Mood().Fog*.55f);
+        }
     // Depth 2 and 3 dressing keys; NAME_None when the kit is not imported.
     const auto Kit = [&](const TCHAR* Name) { return Shapes.Contains(Name) ? FName(Name) : FName(NAME_None); };
     const FName Spur = Level==1 ? Kit(TEXT("TVSnag")) : Level==2 ? Kit(TEXT("CETree")) : FName(NAME_None);
@@ -487,6 +506,19 @@ void AGoblinDenMode::MakeDungeon()
             }
             Place(Masonry,TEXT("Block"),Slate,At+FVector(0,0,WallHeight),FVector(327,327,22));
             const bool KitTop = !Coping.IsNone() && (X*7+Y*3)%3!=0;
+            if (IsExpedition())
+            {
+                // Expedition wall tops: the scanned cap with moss or ash, broken by rubble and the odd kit crown,
+                // instead of a grid of panelled squares.
+                if (KitTop && (X*5+Y*11)%4==0) Place(Masonry,Coping,NAME_None,At+FVector(0,0,WallHeight+10),FVector(100),FRotator(0,90*((X*13+Y)%4),0),false);
+                for (int32 S=0,N=Art.RandRange(0,3);S<N;S++)
+                {
+                    const float Size = Art.FRandRange(22,58);
+                    Place(Detail,TEXT("ShaleFall"),NAME_None,At+FVector(Art.FRandRange(-120,120),Art.FRandRange(-120,120),WallHeight+10),
+                        FVector(Size*1.5f),FRotator(Art.FRandRange(-12,12),Art.FRandRange(0,360),Art.FRandRange(-10,10)),false);
+                }
+            }
+            else
             Place(Masonry,KitTop ? Coping : FName(TEXT("ChoirCoping")),NAME_None,At+FVector(0,0,WallHeight+(KitTop ? 10 : 11)),FVector(100),FRotator(0,90*((X*13+Y)%4),0),KitTop);
             // Thornveil briars and Cinder Orchard lava seams hang down the faces that border the floor.
             if (Level>0 && WallHeight>150 && (South || East || West))
