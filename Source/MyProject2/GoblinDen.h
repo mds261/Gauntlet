@@ -1,0 +1,291 @@
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
+#include "GameFramework/SaveGame.h"
+#include "Components/MeshComponent.h"
+#include "GoblinDen.generated.h"
+
+class ACameraActor; class UAnimationAsset; class UAudioComponent;
+class UPointLightComponent; class UStaticMeshComponent; class UMaterialInstanceDynamic;
+class USoundBase; class UStaticMesh; class UMaterialInterface;
+
+struct FDenTrapCell { FIntPoint Cell; int32 Type; };
+struct FDenLayout
+{
+    uint8 Cells[27 * 16];
+    FIntPoint Start, Gate, Boss, Exit, Secret, Cache, Oath, Crossing;
+    TArray<FIntPoint> Nests;
+    TArray<FDenTrapCell> Traps;
+};
+
+struct FDenBody
+{
+    AActor* Actor = nullptr;
+    UMeshComponent* Mesh = nullptr;
+    int32 Motion = -1;
+    float RigScale = 1.f;
+    TArray<FTransform> Transition;
+    float BlendLeft = 0, BlendLength = 0;
+    FVector MoveVelocity = FVector::ZeroVector;
+    FString Model; class UPoseableMeshComponent* Posed = nullptr;
+};
+
+struct FDenFoe
+{
+    FDenBody Body;
+    FVector Position = FVector::ZeroVector;
+    FVector Origin = FVector::ZeroVector;
+    FVector Aim = FVector::ForwardVector;
+    float Health = 0, Maximum = 0, Phase = 0, Recovery = 0, BraceTime = 0, HexTime = 0, RushLeft = 0;
+    int32 Type = 0, Pattern = 0;
+    bool Alert = false;
+    float Flinch = 0;
+    FVector TollPoint = FVector::ZeroVector;
+    TWeakObjectPtr<UStaticMeshComponent> Wings[2];
+    TWeakObjectPtr<UStaticMeshComponent> Seal;
+    TArray<UStaticMeshComponent*> Lane;
+};
+
+struct FDenNest
+{
+    AActor* Actor = nullptr;
+    UStaticMeshComponent* Heart = nullptr;
+    UMaterialInstanceDynamic* Veins = nullptr;
+    UPointLightComponent* Light = nullptr;
+    TArray<UStaticMeshComponent*> Ribs;
+    TArray<FRotator> ClosedRibs;
+    FVector Center = FVector::ZeroVector;
+    FVector Opening = FVector::ForwardVector;
+    float Health = 0, Maximum = 0, Spawn = 0, Exposed = 0, Flinch = 0, FallTime = 0;
+    bool Falling = false;
+};
+struct FDenTrap
+{
+    FVector Center = FVector::ZeroVector;
+    FVector Axis = FVector::ForwardVector;
+    TArray<UStaticMeshComponent*> Moving;
+    UMaterialInstanceDynamic* Signal = nullptr;
+    int32 Type = 0, Phase = 0;
+    float Time = 0, SweepOffset = 0;
+    bool Struck = false;
+};
+struct FDenBolt
+{
+    AActor* Actor = nullptr;
+    FVector Velocity = FVector::ZeroVector;
+    float Damage = 0, Life = 0, HitRadius = 56;
+    int32 Pierce = 0;
+    bool Hostile = false, Heavy = false, Hex = false;
+    TSet<int32> HitFoes;
+};
+struct FDenMote { AActor* Actor; FVector Velocity, Spin; float Life, Total; };
+struct FDenLamp { UPointLightComponent* Light; float Power, Phase; };
+
+UCLASS()
+class UDenRunSave : public USaveGame
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY() int32 Stage = 0;
+    UPROPERTY() int32 Champion = 0;
+    UPROPERTY() int32 Relics = 0;
+    UPROPERTY() bool Complete = false;
+};
+
+UCLASS()
+class ADenHUD : public AHUD
+{
+    GENERATED_BODY()
+public:
+    virtual void DrawHUD() override;
+};
+
+UCLASS()
+class AGoblinDenMode : public AGameModeBase
+{
+    GENERATED_BODY()
+public:
+    AGoblinDenMode();
+    virtual void BeginPlay() override;
+    virtual void Tick(float Delta) override;
+
+    const FDenLayout* Layout = nullptr;
+    FDenBody Hero;
+    FVector HeroPosition = FVector::ZeroVector;
+    FVector Facing = FVector(0,-1,0);
+    TArray<FDenFoe> Foes;
+    TArray<FDenNest> Nests;
+    int32 Level = 0, ClassIndex = 0, Screen = 0, Relics = 0, Tonics = 2, Fallen = 0;
+    float Health = 100, MaxHealth = 100, Fury = 0, Skill = 0, Dash = 0, NoticeTime = 0, Clock = 0;
+    bool GateOpen = false, SecretOpen = false, CacheOpen = false, BossDefeated = false, FoundSave = false;
+    FString Notice;
+    TSet<FIntPoint> Explored;
+
+    static const TCHAR* StageName(int32 Index);
+    static const TCHAR* ClassName(int32 Index);
+    static const TCHAR* RelicName(int32 Class, int32 Slot);
+    static FVector Center(FIntPoint Cell);
+    static FIntPoint Tile(FVector Position);
+    FString Objective() const;
+
+private:
+    UPROPERTY() TObjectPtr<ACameraActor> View;
+    UPROPERTY() TObjectPtr<UDenRunSave> Saved;
+    UPROPERTY() TObjectPtr<UAudioComponent> Ambient;
+    UPROPERTY() TMap<FName,TObjectPtr<UStaticMesh>> Shapes;
+    UPROPERTY() TMap<FName,TObjectPtr<UMaterialInterface>> Surfaces;
+    UPROPERTY() TArray<TObjectPtr<AActor>> StageActors;
+    UPROPERTY() TMap<FString,TObjectPtr<USoundBase>> Sounds;
+    UPROPERTY() TMap<FString,TObjectPtr<UAnimationAsset>> Animations;
+    AActor* GateActor = nullptr;
+    AActor* SecretActor = nullptr;
+    AActor* ChestActor = nullptr;
+    AActor* DropActor = nullptr;
+    AActor* GearActor = nullptr;
+    AActor* FireGate = nullptr;
+    TArray<FDenBolt> Bolts;
+    TArray<FDenTrap> Traps;
+    TArray<FDenMote> Motes;
+    TArray<FDenLamp> Lamps;
+    TArray<int32> Flow;
+    FRandomStream Art;
+    FIntPoint FlowOrigin = FIntPoint(-1,-1);
+    FVector CameraFocus = FVector::ZeroVector;
+    float AttackWait = 0, AttackPhase = 0, Invulnerable = 0, DashTime = 0, DamagePulse = 0, Shake = 0, HitStop = 0;
+    float AttackBuffer = 0, ComboGrace = 0, BowDraw = 0, ShotPower = 0;
+    FVector StrikeAim = FVector::ForwardVector, DodgeAim = FVector::ForwardVector, BowAim = FVector::ForwardVector;
+    int32 Strike = 0, Combo = 0, QueuedStrike = 0;
+    bool ImpactPending = false, OathLit = false, DrawingBow = false, DodgeRewarded = false;
+    float OathPower = 0;
+
+    void LoadStage(int32 Stage, bool InMenu, bool Hall = false);
+    bool InHall = false;
+    int32 Lit = 0;
+    UStaticMeshComponent* Runes[3] = {};
+    UStaticMeshComponent* Tides[3] = {};
+    void MakeHall();
+    void UsePortal();
+    int32 NearPortal() const;
+    static FVector Portal(int32 I) { return I==3 ? FVector(0,165,0) : FVector((I-1)*550,-300,0); }
+    static const TCHAR* Artifact(int32 I)
+    {
+        static const TCHAR* Names[]={TEXT("Silk Heart"),TEXT("Briar Crown"),TEXT("Ember Star")};
+        return Names[FMath::Clamp(I,0,2)];
+    }
+    bool HasSeal(int32 I) const { return (Relics & (1<<(2*I+1)))!=0; }
+    void MakeDungeon();
+    void LightScene();
+    void Beam(AActor* Fixture, FVector At, FRotator Aim, FLinearColor Color, float Intensity);
+    void UpdateCamera(float Delta, bool Snap = false);
+    void PlayReel(float Delta);
+    void ConfigureAssets();
+    void ReadControls(float Delta);
+    void Fight(float Delta);
+    void UpdateEnemies(float Delta);
+    void UpdateBolts(float Delta);
+    void UpdateTraps(float Delta);
+    void UpdateNests(float Delta);
+    void ConfigureHazards();
+    void MakeTrap(const FDenTrapCell& Cell);
+    void MakeNest(FIntPoint Cell, FName Ground);
+    void UpdateEffects(float Delta);
+    void Save(bool Complete = false);
+    void SendNotice(const FString& Text, float Seconds = 3.6f);
+    void Sound(const FString& Key, FVector Position, float Volume = 1);
+    void MakeHero();
+    void UpdateArmPose(float Delta);
+    UStaticMeshComponent *Crescent = nullptr, *HeldFlight = nullptr, *UpperThread = nullptr, *LowerThread = nullptr;
+    UStaticMeshComponent* Fists[2] = {};
+    UStaticMeshComponent* Pauldrons[2] = {};
+    float ArmLift = 0, Pull = 0, ReleaseAge = 1, GaitPhase = 0, DrawStart = 0, DrawTime = 0;
+    FVector FlightOrigin = FVector::ZeroVector;
+    void UpdateGear();
+    void AddEnemy(int32 Type, FVector Position);
+    void ResolveStrike();
+    void DamageEnemy(FDenFoe& Foe, float Amount, bool Heavy = false, bool Hex = false);
+    void DamageNest(FDenNest& Nest, float Amount, bool Heavy = false);
+    void UpdateChargeMark(FDenFoe& Foe);
+    struct FFallPiece
+    {
+        UStaticMeshComponent* Mesh = nullptr;
+        int32 Id = -1;
+        FVector Origin = FVector::ZeroVector;
+        FVector Velocity = FVector::ZeroVector;
+        FQuat Rot = FQuat::Identity;
+    };
+    TArray<FFallPiece> Falls;
+    void* DropWorld = nullptr;
+    void ResetFalls();
+    void StartCollapse(FDenNest& Nest);
+    void StepFalls(float Delta);
+    void Hurt(float Amount, FVector Source);
+    void MakeBolt(FVector Origin, FVector Direction, float Damage, bool Hostile, float Speed, int32 Style,
+        int32 Pierce = 0, bool Heavy = false, bool Hex = false);
+    void Interact();
+    void CollectRelic(int32 Slot);
+    void Ring(FVector Position, float Radius, FName Surface, float Duration);
+    void StrikeArc(FVector Origin, FVector Aim, float Reach, float Angle, FName Surface);
+    void Burst(FVector Position, FName Surface, int32 Count, float Force);
+    void SetMotion(FDenBody& Body, int32 Motion, float PlayRate = 1.f);
+    FDenBody Body(const FString& Folder, FVector Position, float Height, FName Fallback);
+    AActor* Group(const FString& Label, FVector Position);
+    UStaticMeshComponent* Piece(AActor* Parent, FName Shape, FName Surface, FVector At, FVector Size, FRotator Rotation = FRotator::ZeroRotator, bool Shadow = true);
+    AActor* Prop(FName Shape, FName Surface, FVector At, FVector Size, FRotator Rotation = FRotator::ZeroRotator, bool Shadow = true);
+    UMaterialInterface* Tint(FName Name, FLinearColor Color, float Glow = 0, float Metal = 0);
+    void Lamp(AActor* Fixture, FVector At, FLinearColor Color, float Intensity, float Radius, bool Shadows = false);
+    bool CanStand(FVector Position, float Radius) const;
+    bool IsWalkable(FIntPoint Cell) const;
+    float OpenFraction(FVector From, FVector To) const;
+    FVector Slide(FVector Origin, FVector Delta, float Radius) const;
+    FVector DesiredRoute(FVector From) const;
+    void RebuildFlow();
+    float CounterTime=0;
+    bool CounterStrike=false, QuietCamera=false;
+    TWeakObjectPtr<UStaticMeshComponent> CounterMark;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> DustColumns;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Censers;
+    float LastHeading = 0, HipTurn = 0;
+    bool ReverseStride = false;
+    FVector FuryCenter = FVector::ZeroVector, FuryAim = FVector::ForwardVector;
+    float FuryAge = -1, FuryPower = 0;
+    int32 FuryBeat = 0;
+    TSet<int32> Struck;
+    TMap<int32,FVector> Recoil;
+    TWeakObjectPtr<UStaticMeshComponent> Sigil;
+    void BeginFury(float Power);
+    void StepFury(float Delta);
+    void PushFoe(FDenFoe& Foe, FVector Force);
+    FVector SweepStep(FVector Start, FVector Travel, float Radius) const;
+    void SweepLight(FVector Origin, FVector Aim, float Reach, float Angle, FName Surface, float Tilt);
+
+
+    enum class EGesture : uint8 { None, Bite, Spit, Slam, Rush, Cleave, Chant, Rake };
+    struct FAct
+    {
+        float Offset=0, Hit=0, Force=0, Side=1, Age=0, Wind=0, Follow=0, Death=-1, Duration=0;
+        bool NativeFall=false, Landed=false;
+        EGesture Gesture=EGesture::None;
+        TArray<FTransform> Captured;
+        FVector Anchor=FVector::ZeroVector;
+        FRotator Heading=FRotator::ZeroRotator;
+    };
+    TMap<AActor*,FAct> Performers;
+    FAct Champion;
+    TWeakObjectPtr<class UPoseableMeshComponent> TrainRig;
+    FVector FoldAngle[5]{}, FoldSpeed[5]{};
+    float ShoulderLead=0;
+    void BeginGesture(FDenFoe& E, EGesture Gesture, float Wind, float Follow);
+    void Rehearse(float Delta);
+    void HitPose(FDenFoe& E,bool Heavy);
+    void HeroPose(float Delta);
+    void FallHero(float Delta);
+    void Cloth(float Delta);
+    class UPoseableMeshComponent* DressRig(AActor* HostActor,const FString& Name);
+    bool Reel = false;
+
+    friend class ADenHUD;
+};
+
