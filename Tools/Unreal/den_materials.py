@@ -41,9 +41,9 @@ def sampler_for(t):
     return S.SAMPLERTYPE_COLOR if srgb else S.SAMPLERTYPE_LINEAR_COLOR
 
 class Graph:
-    def __init__(s, name):
-        path = LIB + '/' + name
-        s.m = lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(name, LIB, u.Material, u.MaterialFactoryNew())
+    def __init__(s, name, folder=LIB):
+        lib.make_directory(folder); path = folder + '/' + name
+        s.m = lib.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(name, folder, u.Material, u.MaterialFactoryNew())
         me.delete_all_material_expressions(s.m)
         s.m.set_editor_property('used_with_skeletal_mesh', True)
         s.y = 0

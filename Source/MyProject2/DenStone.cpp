@@ -100,6 +100,14 @@ void AGoblinDenMode::ConfigureAssets()
         TEXT("LECrown"), TEXT("LEYoke"), TEXT("LEGirdle"), TEXT("LEShackle"), TEXT("LEFetter"), TEXT("LECrust")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Bosses"),Name)))
             Shapes.Add(Name,Part);
+    // Per-dungeon architecture: Thornveil (TV) and Cinder Orchard (CE) kits and stone.
+    for (const TCHAR* Name : {TEXT("TVBriarFall0"), TEXT("TVBriarFall1"), TEXT("TVCrown"), TEXT("TVSnag"), TEXT("TVPierWrap"),
+        TEXT("CESeam0"), TEXT("CESeam1"), TEXT("CERafter"), TEXT("CETree"), TEXT("CEPierCollar")})
+        if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Depths"),Name)))
+            Shapes.Add(Name,Part);
+    for (const TCHAR* Name : {TEXT("MI_TVWall"), TEXT("MI_TVFloor"), TEXT("MI_CEWall"), TEXT("MI_CEFloor")})
+        if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Depths"),Name)))
+            Surfaces.Add(Name,Mat);
     for (const TCHAR* Name : {TEXT("MI_Grotto"), TEXT("MI_Obsidian"), TEXT("MI_Chitin"), TEXT("MI_Amber"), TEXT("MI_Peat")})
         if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Rootvein"),Name)))
             Surfaces.Add(Name,Mat);
@@ -319,10 +327,16 @@ void AGoblinDenMode::MakeHall()
 
 void AGoblinDenMode::MakeDungeon()
 {
-    const FName Slate = Level==1 ? TEXT("ThornSlate") : Level==2 ? TEXT("AshSlate") : TEXT("BlackSlate");
+    const auto Either = [&](const TCHAR* Kit,const TCHAR* Old) { return Surfaces.Contains(Kit) ? FName(Kit) : FName(Old); };
+    const FName Slate = Level==1 ? Either(TEXT("MI_TVWall"),TEXT("ThornSlate")) : Level==2 ? Either(TEXT("MI_CEWall"),TEXT("AshSlate")) : FName(TEXT("BlackSlate"));
     const FName Organic = Level==2 ? TEXT("Ash") : TEXT("Moss");
     const FName Warm = Level==1 ? TEXT("Jade") : TEXT("Gold");
-    const FName Pavement[]={Surfaces.Contains(TEXT("MI_Grotto")) ? TEXT("MI_Grotto") : TEXT("VigilPaver0"),TEXT("VigilPaver1"),TEXT("VigilPaver2")};
+    const FName Pavement[]={Either(TEXT("MI_Grotto"),TEXT("VigilPaver0")),Either(TEXT("MI_TVFloor"),TEXT("VigilPaver1")),Either(TEXT("MI_CEFloor"),TEXT("VigilPaver2"))};
+    // Depth 2 and 3 dressing keys; NAME_None when the kit is not imported.
+    const auto Kit = [&](const TCHAR* Name) { return Shapes.Contains(Name) ? FName(Name) : FName(NAME_None); };
+    const FName Spur = Level==1 ? Kit(TEXT("TVSnag")) : Level==2 ? Kit(TEXT("CETree")) : FName(NAME_None);
+    const FName Coping = Level==1 ? Kit(TEXT("TVCrown")) : Level==2 ? Kit(TEXT("CERafter")) : FName(NAME_None);
+    const FName PierDress = Level==1 ? Kit(TEXT("TVPierWrap")) : Level==2 ? Kit(TEXT("CEPierCollar")) : FName(NAME_None);
     AActor* Bed = Group(TEXT("Dungeon floor and foundation"),FVector::ZeroVector);
     AActor* Masonry = Group(TEXT("Hand-laid masonry"),FVector::ZeroVector);
     AActor* Detail = Group(TEXT("Dungeon dressing"),FVector::ZeroVector);
@@ -383,7 +397,7 @@ void AGoblinDenMode::MakeDungeon()
                     const float Spread=Art.FRandRange(78,118);
                     const FVector Origin=At+FVector(Art.FRandRange(-48,48),Art.FRandRange(-48,48),1);
                     const FVector Foot=Origin-Lean.Vector()*Spread*1.09;
-                    Place(Detail,Level==0 && Shapes.Contains(TEXT("RVDrift")) ? TEXT("RVDrift") : TEXT("RootSpur"),NAME_None,Origin,FVector(Spread),Lean);
+                    Place(Detail,Level==0 && Shapes.Contains(TEXT("RVDrift")) ? FName(TEXT("RVDrift")) : !Spur.IsNone() ? Spur : FName(TEXT("RootSpur")),NAME_None,Origin,FVector(Spread),Lean);
                     Place(Detail,TEXT("ShaleFall"),NAME_None,Foot,FVector(112,119,95),Lean);
                     Place(Detail,TEXT("AutumnDrift"),NAME_None,Foot+FVector(0,0,2),FVector(137),Lean,false);
                     if(Level!=2) Place(Detail,TEXT("VesperFern"),NAME_None,Foot,FVector(72,38,59),Lean);
@@ -391,6 +405,7 @@ void AGoblinDenMode::MakeDungeon()
                 if (Type==5)
                 {
                     Place(Masonry,TEXT("CathedralPier"),NAME_None,At,FVector(100));
+                    if (!PierDress.IsNone()) Place(Detail,PierDress,NAME_None,At,FVector(100),FRotator(0,90*((X+Y)%4),0));
                 }
                 const bool Outer = !Cell(X-1,Y) || !Cell(X+1,Y) || !Cell(X,Y-1) || !Cell(X,Y+1);
                 if (Type==1 && Outer && Art.FRand()<.24f)
@@ -427,7 +442,21 @@ void AGoblinDenMode::MakeDungeon()
                 }
             }
             Place(Masonry,TEXT("Block"),Slate,At+FVector(0,0,WallHeight),FVector(327,327,22));
-            Place(Masonry,TEXT("ChoirCoping"),NAME_None,At+FVector(0,0,WallHeight+11),FVector(100),FRotator(0,90*((X*13+Y)%4),0),false);
+            const bool KitTop = !Coping.IsNone() && (X*7+Y*3)%3!=0;
+            Place(Masonry,KitTop ? Coping : FName(TEXT("ChoirCoping")),NAME_None,At+FVector(0,0,WallHeight+(KitTop ? 10 : 11)),FVector(100),FRotator(0,90*((X*13+Y)%4),0),KitTop);
+            // Thornveil briars and Cinder Orchard lava seams hang down the faces that border the floor.
+            if (Level>0 && WallHeight>150 && (South || East || West))
+            {
+                const int32 Hash = (X*23 + Y*41 + X*Y*7) % 89;
+                const FName Face = Level==1 ? Kit(Hash%2 ? TEXT("TVBriarFall0") : TEXT("TVBriarFall1")) : Kit(Hash%2 ? TEXT("CESeam0") : TEXT("CESeam1"));
+                const FVector Out = South ? FVector::RightVector : East ? FVector::ForwardVector : -FVector::ForwardVector;
+                const FVector Side = FVector::CrossProduct(FVector::UpVector,Out);
+                if (!Face.IsNone() && Hash%(Level==1 ? 3 : 4)!=0)
+                {
+                    const float Z = Level==1 ? WallHeight/240.f : WallHeight/245.f;
+                    Place(Detail,Face,NAME_None,At+Out*(Level==1 ? 170 : 168)+Side*((Hash%2 ? 1.f : -1.f)*(Hash%40)),FVector(100,100*(1+Hash%3*.08f),100*Z),Out.Rotation());
+                }
+            }
             if (WallHeight > 200 && (X+Y)%3 != 1)
             {
                 const FVector Front = South ? FVector::RightVector : East ? FVector::ForwardVector : -FVector::ForwardVector;
@@ -553,6 +582,7 @@ void AGoblinDenMode::MakeDungeon()
     {
         FVector At = Boss + FVector(260*Side,-355,0);
         Place(Masonry,TEXT("CathedralPier"),NAME_None,At,FVector(87,87,78));
+        if (!PierDress.IsNone()) Place(Detail,PierDress,NAME_None,At,FVector(87,87,78),FRotator(0,Side>0 ? 0 : 180,0));
         Place(Detail,TEXT("Votive"),NAME_None,At+FVector(0,0,247),FVector(120));
         Lamp(Masonry,At+FVector(0,0,318),FireColor[Level],4800,1000,true);
     }
@@ -1238,6 +1268,21 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
                 Fit(Plate,Scout ? TEXT("RightUpLeg") : TEXT("thigh_r"),Ratio,FVector::ZeroVector);
                 Fit(TEXT("RegentBoot"),Scout ? TEXT("LeftFoot") : TEXT("foot_l"),Ratio,FVector::ZeroVector);
                 Fit(TEXT("RegentBoot"),Scout ? TEXT("RightFoot") : TEXT("foot_r"),Ratio,FVector::ZeroVector);
+            }
+        }
+        if (!Forged)
+        {
+            // Creature body detailing: MI_<Folder>_<Slot> in /Game/GoblinDen/Creatures replaces the plain glTF slot material.
+            TArray<FAssetData> Skins;
+            Registry.Get().GetAssetsByPath(FName(TEXT("/Game/GoblinDen/Creatures")),Skins,false);
+            const FString Prefix = FString(TEXT("MI_"))+(Orc ? FString(TEXT("Cyclops")) : Folder)+TEXT("_");
+            for (const FAssetData& Row : Skins)
+            {
+                const FString Name = Row.AssetName.ToString();
+                if (!Name.StartsWith(Prefix)) continue;
+                const FName Slot(*Name.RightChop(Prefix.Len()));
+                if (DisplayRig->GetMaterialIndex(Slot)!=INDEX_NONE)
+                    if (auto* Skin=Cast<UMaterialInterface>(Row.GetAsset())) DisplayRig->SetMaterialByName(Slot,Skin);
             }
         }
         const bool Beast = Folder == TEXT("Cyclops") || Folder == TEXT("Crown") || Folder == TEXT("Ember");
