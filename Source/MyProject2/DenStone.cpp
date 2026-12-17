@@ -107,6 +107,15 @@ void AGoblinDenMode::ConfigureAssets()
         TEXT("CENestBase"), TEXT("CENestRib"), TEXT("CENestHeart"), TEXT("TVElder"), TEXT("CEChimney")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Depths"),Name)))
             Shapes.Add(Name,Part);
+    // Expedition set dressing and its materials (tinted per floor in DressRealm).
+    for (const TCHAR* Name : {TEXT("PCrate"),TEXT("PBarrel"),TEXT("PUrn"),TEXT("PBones"),TEXT("PColumn"),TEXT("PBrazier"),TEXT("PBanner"),
+        TEXT("PSarcophagus"),TEXT("PPew"),TEXT("PForge"),TEXT("PCart"),TEXT("PCottage"),TEXT("PStones"),TEXT("PMushroom"),TEXT("PWell"),
+        TEXT("PObelisk"),TEXT("PLavaRun"),TEXT("PPool"),TEXT("PArbor"),TEXT("PThrone"),TEXT("PFurnace")})
+        if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Realm"),Name)))
+            Shapes.Add(Name,Part);
+    for (const TCHAR* Name : {TEXT("MI_PStone"), TEXT("MI_PCloth")})
+        if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Realm"),Name)))
+            Surfaces.Add(Name,Mat);
     for (const TCHAR* Name : {TEXT("MI_TVWall"), TEXT("MI_TVFloor"), TEXT("MI_CEWall"), TEXT("MI_CEFloor")})
         if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Depths"),Name)))
             Surfaces.Add(Name,Mat);
@@ -229,17 +238,18 @@ void AGoblinDenMode::LightScene(bool InMenu)
     const bool Grotto = Level==0 && !InHall && !InMenu;
     // Cinder Orchard: a low, blood-orange sun through kiln smoke, embers glowing in volumetric haze.
     const bool Cinder = Level==2 && !InHall && !InMenu;
+    const FDenMood& Look = Mood(); // neutral outside expeditions
     Direct(TEXT("LGT_Key"), Grotto ? 3.25f : Cinder ? 2.5f : 4.4f,
-        Grotto ? FLinearColor(.95f,.79f,.62f) : Cinder ? FLinearColor(1.f,.52f,.3f) : FLinearColor(1.f, .58f, .28f),
+        (Grotto ? FLinearColor(.95f,.79f,.62f) : Cinder ? FLinearColor(1.f,.52f,.3f) : FLinearColor(1.f, .58f, .28f)) * Look.Key,
         Cinder ? FRotator(-31, 52, 0) : FRotator(-50, 38, 0), true);
-    Direct(TEXT("LGT_Fill"), Cinder ? .8f : 1.15f, ColdColor[Level] * 1.8f, FRotator(-28, -142, 0), false);
+    Direct(TEXT("LGT_Fill"), Cinder ? .8f : 1.15f, ColdColor[Level] * 1.8f * Look.Key, FRotator(-28, -142, 0), false);
     Direct(TEXT("LGT_Rim"), Grotto ? 1.68f : Cinder ? 3.1f : 2.6f, Cinder ? FLinearColor(1.f,.3f,.08f) : FLinearColor(1.f, .74f, .42f), FRotator(-14, 168, 0), false);
     AExponentialHeightFog* Fog = GetWorld()->SpawnActor<AExponentialHeightFog>();
     StageActors.Add(Fog);
     UExponentialHeightFogComponent* Haze = Fog->GetComponent();
-    Haze->SetFogDensity(Cinder ? .05f : .018f);
+    Haze->SetFogDensity((Cinder ? .05f : .018f) * Look.Density);
     Haze->SetFogHeightFalloff(Cinder ? .16f : .22f);
-    Haze->SetFogInscatteringColor(Cinder ? FLinearColor(.05f, .036f, .03f) : FLinearColor(.16f, .075f, .038f));
+    Haze->SetFogInscatteringColor((Cinder ? FLinearColor(.05f, .036f, .03f) : FLinearColor(.16f, .075f, .038f)) * Look.Fog);
     Haze->SetDirectionalInscatteringColor(Cinder ? FLinearColor(.5f, .16f, .04f) : FLinearColor(.95f, .48f, .18f));
     Haze->SetDirectionalInscatteringExponent(Cinder ? 5.f : 10.f);
     Haze->SetDirectionalInscatteringStartDistance(240.f);
@@ -342,10 +352,20 @@ void AGoblinDenMode::MakeHall()
 void AGoblinDenMode::MakeDungeon()
 {
     const auto Either = [&](const TCHAR* Kit,const TCHAR* Old) { return Surfaces.Contains(Kit) ? FName(Kit) : FName(Old); };
-    const FName Slate = Level==1 ? Either(TEXT("MI_TVWall"),TEXT("ThornSlate")) : Level==2 ? Either(TEXT("MI_CEWall"),TEXT("AshSlate")) : FName(TEXT("BlackSlate"));
+    FName Slate = Level==1 ? Either(TEXT("MI_TVWall"),TEXT("ThornSlate")) : Level==2 ? Either(TEXT("MI_CEWall"),TEXT("AshSlate")) : FName(TEXT("BlackSlate"));
     const FName Organic = Level==2 ? TEXT("Ash") : TEXT("Moss");
     const FName Warm = Level==1 ? TEXT("Jade") : TEXT("Gold");
     const FName Pavement[]={Either(TEXT("MI_Grotto"),TEXT("VigilPaver0")),Either(TEXT("MI_TVFloor"),TEXT("VigilPaver1")),Either(TEXT("MI_CEFloor"),TEXT("VigilPaver2"))};
+    // Each expedition floor tints its walls and ground from its mood; the three depth looks stay the base.
+    FName Ground = Pavement[Level];
+    if (IsExpedition())
+    {
+        Slate = Tinted(Slate,TEXT("MoodWall"),Mood().Stone);
+        Ground = Tinted(Ground,TEXT("MoodGround"),Mood().Stone);
+    }
+    const FLinearColor Fire = IsExpedition() ? Mood().Lamp : FireColor[Level];
+    // The void under and around the maze is a dark, mood-tinted bed that melts into the fog.
+    const FName VoidBed = IsExpedition() ? Tinted(TEXT("Void"),TEXT("MoodVoid"),Mood().Fog*.16f) : FName(TEXT("Void"));
     // Depth 2 and 3 dressing keys; NAME_None when the kit is not imported.
     const auto Kit = [&](const TCHAR* Name) { return Shapes.Contains(Name) ? FName(Name) : FName(NAME_None); };
     const FName Spur = Level==1 ? Kit(TEXT("TVSnag")) : Level==2 ? Kit(TEXT("CETree")) : FName(NAME_None);
@@ -368,6 +388,13 @@ void AGoblinDenMode::MakeDungeon()
             Mesh->SetupAttachment(Parent->GetRootComponent());
             Mesh->SetStaticMesh(Shapes.FindRef(Shape));
             if (UMaterialInterface* Mat = Surfaces.FindRef(Surface)) Mesh->SetMaterial(0,Mat);
+            else if (UStaticMesh* Source = Shapes.FindRef(Shape))
+            {
+                // Set dressing re-tints stone and cloth slots by name.
+                const TArray<FStaticMaterial>& Slots = Source->GetStaticMaterials();
+                for (int32 S=0;S<Slots.Num();++S)
+                    if (UMaterialInterface* Skin = Surfaces.FindRef(FName(*FString::Printf(TEXT("Skin_%s"),*Slots[S].MaterialSlotName.ToString())))) Mesh->SetMaterial(S,Skin);
+            }
             Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Mesh->SetGenerateOverlapEvents(false);
             Mesh->SetCastShadow(Shadows);
@@ -375,7 +402,7 @@ void AGoblinDenMode::MakeDungeon()
         }
         Mesh->AddInstance(FTransform(Rotation,At,Size/100),true);
     };
-    Place(Bed,TEXT("Block"),TEXT("Void"),Center({Layout->Width/2,Layout->Height/2})-FVector(0,0,130),FVector(Step*(Layout->Width+6),Step*(Layout->Height+6),53),FRotator::ZeroRotator,false);
+    Place(Bed,TEXT("Block"),VoidBed,Center({Layout->Width/2,Layout->Height/2})-FVector(0,0,130),FVector(Step*(Layout->Width+6),Step*(Layout->Height+6),53),FRotator::ZeroRotator,false);
     const auto Cell = [&](int32 X,int32 Y)
     {
         return X<0 || X>=Layout->Width || Y<0 || Y>=Layout->Height ? 0 : static_cast<int32>(Layout->Cells[Y*Layout->Width+X]);
@@ -393,7 +420,7 @@ void AGoblinDenMode::MakeDungeon()
                 Place(Bed,TEXT("Block"),Type==5 ? TEXT("VaultFloor") : TEXT("Void"),At-FVector(0,0,19),FVector(Step,Step,35),FRotator(0,90*Art.RandRange(0,3),0));
                 if (Type!=5)
                 {
-                    Place(Bed,TEXT("VigilGround"),Pavement[Level],At,FVector(330.02,330.02,100),FRotator::ZeroRotator,false);
+                    Place(Bed,TEXT("VigilGround"),Ground,At,FVector(330.02,330.02,100),FRotator::ZeroRotator,false);
                     if (Wear.FRand()<(Level==1?.59f:.31f))
                         Place(Detail,TEXT("AutumnDrift"),NAME_None,At+FVector(Wear.FRandRange(-105,105),Wear.FRandRange(-105,105),1),FVector(Wear.FRandRange(69,146)),FRotator(0,Wear.FRandRange(0,360),0),false);
                     if (Wear.FRand()<.085f && FIntPoint(X,Y)!=Layout->Start && FIntPoint(X,Y)!=Layout->Oath)
@@ -497,7 +524,7 @@ void AGoblinDenMode::MakeDungeon()
                 const FVector FacingOut = South ? FVector(0,1,0) : East ? FVector(1,0,0) : West ? FVector(-1,0,0) : FVector(0,-1,0);
                 const FVector Bowl = At+FacingOut*192+FVector(0,0,180);
                 Place(Detail,TEXT("VesperLamp"),NAME_None,Bowl,FVector(100),FacingOut.Rotation());
-                Lamp(Detail,Bowl+FacingOut*54+FVector(0,0,19),FireColor[Level],3200,670,false);
+                Lamp(Detail,Bowl+FacingOut*54+FVector(0,0,19),Fire,3200,670,false);
             }
         }
     }
@@ -526,7 +553,7 @@ void AGoblinDenMode::MakeDungeon()
     {
         const FVector Sconce = Launch+FVector(X,74,0);
         Place(Detail,TEXT("Votive"),NAME_None,Sconce,FVector(90));
-        Lamp(Detail,Sconce+FVector(0,0,100),FireColor[Level],2500,1040);
+        Lamp(Detail,Sconce+FVector(0,0,100),Fire,2500,1040);
     }
 
     Place(Detail,TEXT("VesperDais"),NAME_None,Launch,FVector(70));
@@ -600,6 +627,7 @@ void AGoblinDenMode::MakeDungeon()
             bool Empty=true;
             for(int J=-1;J<=1;++J) for(int I=-1;I<=1;++I) if(Cell(X+I,Y+J)) Empty=false;
             if(!Empty) continue;
+            if(Level==1 && !Giant.IsNone() && ((X/3+Y/3)&1)) continue; // fewer giants, so the skyline reads as trees rather than tangles
             const FVector Base=Center({X,Y})-FVector(0,0,101);
             const float Size=Scatter.FRandRange(110,185);
             const FRotator Spin(0,Scatter.FRandRange(0,360),0);
@@ -610,6 +638,7 @@ void AGoblinDenMode::MakeDungeon()
                 if(Shapes.Contains(TEXT("RootSpur"))) Place(Detail,TEXT("RootSpur"),NAME_None,Base+FVector(0,0,104),FVector(247),Spin,false);
             }
         }
+        DressRealm(Place,Detail);
         for(int Id=0;Id<Layout->Rooms.Num();++Id)
         {
             const FVector P=Center(Layout->Rooms[Id]);

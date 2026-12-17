@@ -1,5 +1,6 @@
 #include "GoblinDen.h"
 #include "Components/PointLightComponent.h"
+#include "Camera/CameraActor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/Engine.h"
 #include "UnrealClient.h"
@@ -87,6 +88,7 @@ void AGoblinDenMode::PlanExpedition()
             Id==4 ? EFindKind::Supplies : Id%3==0 ? EFindKind::Cursed : EFindKind::Gold);
         if(Id%2) Put(P.X+2,P.Y-2,EFindKind::Rations);
     }
+    StampSolids();
 }
 
 void AGoblinDenMode::DressExpedition()
@@ -315,6 +317,7 @@ void AGoblinDenMode::ExpeditionQA()
             Verify(Reach({6,10}) && Reach({6,50}),TEXT("secret entrances"));
             GateOpen=SecretOpen=true; FlowOrigin={-1,-1}; RebuildFlow();
             Verify(Reach(Layout->Exit) && Reach(Layout->Cache),TEXT("exit route"));
+            UE_LOG(LogTemp,Display,TEXT("EXPEDITION plan %d solids %d"),Level*5+FloorIndex,Layout->Solids.Num());
         }
         LoadStage(0,false);
         RebuildFlow();
@@ -374,6 +377,49 @@ void AGoblinDenMode::ExpeditionQA()
         UE_LOG(LogTemp,Display,TEXT("EXPEDITION QA completed with %d errors"),Errors);
     }
     if(Frame>=67) FPlatformMisc::RequestExit(false);
+}
+
+// Art review of one expedition floor: -FloorQA=N (0..14) captures the real gameplay camera at fixed
+// waypoints plus two raised overviews into Saved/FloorN_k.png. No save data is read or written.
+void AGoblinDenMode::FloorQA()
+{
+    static int Frame=0, Floor=0;
+    static TArray<FVector> Spots;
+    ++Frame;
+    if(Frame==1)
+    {
+        FParse::Value(FCommandLine::Get(),TEXT("FloorQA="),Floor);
+        Floor=FMath::Clamp(Floor,0,14);
+        ClassIndex=1; Relics=0;
+        Checkpoints[Floor/5]=Floor%5;
+        LoadStage(Floor/5,false,false);
+        const auto Room=[&](int I){ return Center(Layout->Rooms[I]); };
+        const auto Cover=[&](int Pct){ const int N=Layout->Solids.Num(); return N ? Center(Layout->Solids[FMath::Clamp(N*Pct/100,0,N-1)])+FVector(660,330,0) : Room(1); };
+        Spots={Center(Layout->Start),Cover(5),Center(Layout->Oath),Cover(30),Cover(55),Cover(80),Center(Layout->Boss),Center({Layout->Crossing.X+4,Layout->Crossing.Y})};
+        for(FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
+    }
+    const int Slot=(Frame-2)/14, Step=(Frame-2)%14;
+    if(Frame<2) return;
+    if(Slot>=Spots.Num()+2) { FPlatformMisc::RequestExit(false); return; }
+    const FString Name=FString::Printf(TEXT("Floor%d_%d.png"),Floor,Slot);
+    if(Slot<Spots.Num())
+    {
+        if(Step==0)
+        {
+            HeroPosition=Spots[Slot];
+            Hero.Actor->SetActorLocation(HeroPosition);
+            if(GearActor) GearActor->SetActorLocation(HeroPosition);
+        }
+        UpdateCamera(0,true);
+    }
+    else if(Step==0)
+    {
+        // Raised overviews: the middle hall and the start wing, looking along the long axis.
+        const FVector At=Slot==Spots.Num() ? Spots[3] : Spots[4];
+        const FVector Eye=At+FVector(-900,2200,3000);
+        View->SetActorLocationAndRotation(Eye,(At+FVector(0,0,50)-Eye).Rotation());
+    }
+    if(Step==12) FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),Name),false,false);
 }
 #endif
 

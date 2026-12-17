@@ -184,6 +184,7 @@ void AGoblinDenMode::Tick(float Delta)
 #if !UE_BUILD_SHIPPING
     if(FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) { MotionQA(); return; }
     if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA"))) { ExpeditionQA(); return; }
+    { int32 QAFloor=-1; if(FParse::Value(FCommandLine::Get(),TEXT("FloorQA="),QAFloor)) { FloorQA(); return; } }
     // A deterministic art review in the real level. No save data or normal input is touched.
     if (FParse::Param(FCommandLine::Get(), TEXT("RootveinQA")))
     {

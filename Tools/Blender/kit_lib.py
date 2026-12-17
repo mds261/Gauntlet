@@ -30,6 +30,10 @@ PALETTE = {
     'TVHip': ((.35, .02, .02), 0, .35), 'TVMoss': ((.06, .1, .035), 0, .95),
     'CEChar': ((.02, .018, .016), 0, .85), 'CEAsh': ((.2, .19, .18), 0, .95), 'CEIron': ((.06, .055, .05), .9, .5),
     'CEBasalt': ((.04, .037, .035), 0, .8), 'CEEmber': ((1, .35, .05), 0, .5), 'CEFruit': ((.06, .025, .02), 0, .6),
+    'PWood': ((.12, .07, .035), 0, .8), 'PIron': ((.06, .055, .05), .9, .5), 'PStone': ((.2, .19, .17), 0, .85),
+    'PBone': ((.6, .55, .42), 0, .7), 'PCloth': ((.35, .05, .05), 0, .9), 'PCeram': ((.3, .12, .06), 0, .6),
+    'PCoal': ((.9, .25, .05), 0, .5), 'PLava': ((1, .4, .06), 0, .4), 'PWater': ((.02, .12, .14), 0, .1),
+    'PFung': ((.1, .9, .7), 0, .4), 'PCap': ((.25, .08, .3), 0, .5), 'PMoss': ((.06, .1, .035), 0, .95),
     'OAStone': ((.05, .048, .046), 0, .8), 'OABronze': ((.24, .137, .057), .7, .5), 'OAFlame': ((.3, .6, 1), 0, .3), 'OAIron': ((.06, .055, .05), .9, .5)}
 
 def pv(x, y, z): return Vector((y, -x, z))  # piece space (+X front) to den_fit world
@@ -86,3 +90,34 @@ def sheet(objs, out, blend, per_row=6, spacing=(420, 520), scale=2600, aim=(1050
     tgt = Vector(aim); cam.location = tgt + Vector(eye); cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler()
     scene.render.filepath = str(OUT / 'qa_sheet.png'); bpy.ops.render.render(write_still=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT / blend), compress=True)
+
+
+# ---- shared prop primitives (piece space, cm, +X front, origin on the floor)
+def new(name): return d.Asset(name, d.Frame((0, 0, 0)))
+
+
+def poly(r, z, n=8, rot=0.0, sx=1.0, sy=1.0, ox=0.0, oy=0.0):
+    return [pv(ox + r * sx * cos(rot + tau * k / n), oy + r * sy * sin(rot + tau * k / n), z) for k in range(n)]
+
+
+def rect(cx, cy, z, w, dp, rot=0.0, k=1.0, jit=0.0):
+    c, s = cos(rot), sin(rot)
+    return [pv(cx + px * k * c - py * k * s, cy + px * k * s + py * k * c, z + (random.uniform(-jit, jit) if jit else 0))
+            for px, py in ((-w / 2, -dp / 2), (w / 2, -dp / 2), (w / 2, dp / 2), (-w / 2, dp / 2))]
+
+
+def box(A, cx, cy, z0, w, dp, h, mat, rot=0.0, top=1.0, bot=1.0, jit=0.0):
+    d.loft(A, [rect(cx, cy, z0, w, dp, rot, bot), rect(cx, cy, z0 + h, w, dp, rot, top, jit)], mat)
+
+
+def tube(A, cx, cy, z0, z1, r0, r1, mat, n=12, bulge=0.0, rows=5):
+    out = []
+    for k in range(rows):
+        t = k / (rows - 1); out.append(poly(r0 + (r1 - r0) * t + bulge * sin(pi * t), z0 + (z1 - z0) * t, n, ox=cx, oy=cy))
+    d.loft(A, out, mat)
+
+
+def profile(A, cx, cy, pts, mat, n=12):
+    """Lathe: pts = [(z, r), ...] bottom to top."""
+    d.loft(A, [poly(r, z, n, ox=cx, oy=cy) for z, r in pts], mat)
+

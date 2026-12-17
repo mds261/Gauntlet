@@ -21,7 +21,11 @@ struct FDenLayout
     TArray<FDenTrapCell> Traps;
     int32 Width=27, Height=16;
     TArray<FIntPoint> Rooms;
+    TArray<FIntPoint> Solids; // cells holding free-standing cover (value 8)
 };
+
+// Per-floor look: stone multiplier, banner cloth, lamp, key light, fog inscatter and density scale.
+struct FDenMood { FLinearColor Stone, Cloth, Lamp, Key, Fog; float Density; };
 
 enum class EFindKind : uint8 { Gold, Key, Wall, Shrine, Waystone, Cursed, Supplies, Rations };
 struct FDenFind
@@ -140,6 +144,11 @@ public:
     void ExpeditionTick(float Delta);
     void CheckGate();
     void ExpeditionQA();
+    void FloorQA();
+    const FDenMood& Mood() const;
+    void StampSolids();
+    FName Tinted(FName Source,const TCHAR* Key,FLinearColor Mul);
+    void DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FVector,FRotator,bool)> Put,AActor* Parent);
     int32 NearbyFind() const;
     const TCHAR* FindPrompt() const;
     const TCHAR* FloorTitle() const;
