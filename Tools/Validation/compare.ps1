@@ -1,6 +1,6 @@
-# Before/after sheet: each row crops the same region from before\<name>.png and after\<name>.png.
-# Usage: compare.ps1 -Dir Saved\ArtQA -Out sheet.png -Rows "00_select:560,0,720,720","01_gameplay:340,240,600,480"
-param([string]$Dir, [string]$Out, [string[]]$Rows, [int]$Cell = 640)
+﻿# Before/after sheet: each row crops the same region from before\<name>.png and after\<name>.png.
+# Usage: compare.ps1 [-Before blade_before -After blade_after] -Dir Saved\ArtQA -Out sheet.png -Rows "00_select:560,0,720,720","01_gameplay:340,240,600,480"
+param([string]$Dir, [string]$Out, [string[]]$Rows, [int]$Cell = 640, [string]$Before = 'before', [string]$After = 'after')
 Add-Type -AssemblyName System.Drawing
 $specs = foreach ($r in $Rows) { $n, $c = $r.Split(':'); $x, $y, $w, $h = $c.Split(',') | % { [int]$_ }; [pscustomobject]@{N = $n; R = [System.Drawing.Rectangle]::new($x, $y, $w, $h)} }
 $heights = $specs | % { [int]($Cell * $_.R.Height / $_.R.Width) }
@@ -12,7 +12,7 @@ $g.DrawString('BEFORE', $font, [System.Drawing.Brushes]::Gainsboro, 8, 5); $g.Dr
 $y = 30
 for ($i = 0; $i -lt $specs.Count; $i++) {
   foreach ($side in 0, 1) {
-    $img = [System.Drawing.Image]::FromFile((Join-Path $Dir ((('before', 'after')[$side]) + '\' + $specs[$i].N + '.png')))
+    $img = [System.Drawing.Image]::FromFile((Join-Path $Dir ((($Before, $After)[$side]) + '\' + $specs[$i].N + '.png')))
     $g.DrawImage($img, [System.Drawing.Rectangle]::new($side * ($Cell + 12), $y, $Cell, $heights[$i]), $specs[$i].R, 'Pixel'); $img.Dispose()
   }
   $y += $heights[$i] + 12

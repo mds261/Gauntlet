@@ -1,4 +1,4 @@
-"""Print the Darkplates knight's scale, facing and key bone positions (cm, Blender space)."""
+﻿"""Print the Darkplates knight's scale, facing and key bone positions (cm, Blender space)."""
 import bpy, sys
 from mathutils import Vector
 src = sys.argv[sys.argv.index('--') + 1]
@@ -13,6 +13,6 @@ for m in meshes:
         w = m.matrix_world @ Vector(c); lo = Vector(map(min, lo, w)); hi = Vector(map(max, hi, w))
 print('BOUNDS cm', [round(v * 100, 1) for v in lo], [round(v * 100, 1) for v in hi])
 for b in arm.data.bones:
-    if any(k in b.name.lower() for k in ('head', 'spine', 'neck', 'foot', 'ball', 'clavicle', 'pelvis', 'hand')):
+    if any(k in b.name.lower() for k in ('head', 'spine', 'neck', 'foot', 'hips', 'pelvis', 'hand', 'arm', 'leg', 'shoulder', 'clavicle')):
         h = arm.matrix_world @ b.head_local; t = arm.matrix_world @ b.tail_local
         print('BONE', b.name, [round(v * 100, 1) for v in h], [round(v * 100, 1) for v in t])
