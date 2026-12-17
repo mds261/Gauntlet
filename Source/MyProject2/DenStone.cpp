@@ -113,7 +113,14 @@ void AGoblinDenMode::ConfigureAssets()
         TEXT("PObelisk"),TEXT("PLavaRun"),TEXT("PPool"),TEXT("PArbor"),TEXT("PThrone"),TEXT("PFurnace")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Realm"),Name)))
             Shapes.Add(Name,Part);
-    for (const TCHAR* Name : {TEXT("MI_PStone"), TEXT("MI_PCloth")})
+    // Forgotten Abbey showcase props (Tools/Blender/abbey_props.py).
+    for (const TCHAR* Name : {TEXT("PTent"),TEXT("PCage"),TEXT("PRack"),TEXT("PBunk"),TEXT("PGold"),TEXT("PChains"),TEXT("PPlank"),TEXT("PGateRuin"),
+        TEXT("PGlass"),TEXT("PCampfire"),TEXT("PArmour"),TEXT("PFountain"),TEXT("PFall"),TEXT("PStatue"),TEXT("PAltar")})
+        if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Abbey"),Name)))
+            Shapes.Add(Name,Part);
+    if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Abbey"),TEXT("MI_AbbeyWater"))))
+        Surfaces.Add(TEXT("MI_AbbeyWater"),Mat);
+    for (const TCHAR* Name : {TEXT("MI_PStone"), TEXT("MI_PCloth"), TEXT("MI_PWater")})
         if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Realm"),Name)))
             Surfaces.Add(Name,Mat);
     for (const TCHAR* Name : {TEXT("MI_TVWall"), TEXT("MI_TVFloor"), TEXT("MI_CEWall"), TEXT("MI_CEFloor")})
@@ -426,6 +433,14 @@ void AGoblinDenMode::MakeDungeon()
     {
         return X<0 || X>=Layout->Width || Y<0 || Y>=Layout->Height ? 0 : static_cast<int32>(Layout->Cells[Y*Layout->Width+X]);
     };
+    // Handmade floors tag every cell with a zone: chasm void is open drop, bridges are plank decks, catacombs flood.
+    const auto ZoneAt = [&](int32 X,int32 Y)->uint8
+    {
+        return Layout->Zones.Num() && X>=0 && Y>=0 && X<Layout->Width && Y<Layout->Height ? Layout->Zones[Y*Layout->Width+X] : uint8(DenZone::None);
+    };
+    const FName Water = Layout->Handmade ? (Surfaces.Contains(TEXT("MI_AbbeyWater")) ? FName(TEXT("MI_AbbeyWater")) : Tinted(TEXT("MI_PWater"),TEXT("AbbeyWater"),FLinearColor(.2,.27,.26))) : FName(NAME_None);
+    const FName Abyss = Layout->Handmade ? Tinted(TEXT("MI_Bedrock"),TEXT("AbbeyAbyss"),FLinearColor(.025,.025,.03)) : FName(TEXT("Void"));
+    int32 Hung = 0;
     // Use a separate stream so dressing never changes enemy or trap rolls.
     FRandomStream Wear(1751+Level*571);
     for (int32 Y=0;Y<Layout->Height;Y++)
@@ -434,8 +449,16 @@ void AGoblinDenMode::MakeDungeon()
         {
             const FVector At = Center(FIntPoint(X,Y));
             const int32 Type = Cell(X,Y);
+            if (Type && ZoneAt(X,Y)==DenZone::Bridge)
+            {
+                const bool Span = Cell(X-1,Y)!=0 && Cell(X+1,Y)!=0;
+                Place(Detail,TEXT("PPlank"),NAME_None,At+FVector(0,0,2),FVector(100,100*Wear.FRandRange(.94f,1.04f),100),FRotator(0,Span?0.f:90.f,Wear.FRandRange(-1.5f,1.5f)),false);
+                continue;
+            }
             if (Type)
             {
+                if (Water!=NAME_None && Type!=5 && ZoneAt(X,Y)==DenZone::Catacombs)
+                    Place(Bed,TEXT("VigilGround"),Water,At+FVector(0,0,11),FVector(330.02,330.02,100),FRotator(0,90*Wear.RandRange(0,3),0),false);
                 Place(Bed,TEXT("Block"),Type==5 ? TEXT("VaultFloor") : TEXT("Void"),At-FVector(0,0,19),FVector(Step,Step,35),FRotator(0,90*Art.RandRange(0,3),0));
                 if (Type!=5)
                 {
@@ -481,6 +504,32 @@ void AGoblinDenMode::MakeDungeon()
                             FVector(Size*1.52f),FRotator(Art.FRandRange(-18,18),Art.FRandRange(0,360),Art.FRandRange(-15,15)));
                     }
                 }
+                continue;
+            }
+            if (ZoneAt(X,Y)==DenZone::Chasm)
+            {
+                // The Great Chasm: a black abyss, a cliff lip wherever floor meets it, chains and roots in the dark.
+                Place(Bed,TEXT("Block"),Abyss,At-FVector(0,0,92),FVector(Step,Step,8),FRotator::ZeroRotator,false);
+                for (const FIntPoint Dir : {FIntPoint(1,0),FIntPoint(-1,0),FIntPoint(0,1),FIntPoint(0,-1)})
+                {
+                    if (!Cell(X+Dir.X,Y+Dir.Y) || ZoneAt(X+Dir.X,Y+Dir.Y)==DenZone::Bridge) continue;
+                    const FVector Toward(Dir.X,Dir.Y,0);
+                    Place(Masonry,TEXT("Block"),Slate,At+Toward*140-FVector(0,0,52),Dir.X ? FVector(50,330,100) : FVector(330,50,100));
+                    if (Wear.FRand()<.5f)
+                        Place(Detail,TEXT("ShaleFall"),NAME_None,At+Toward*118+FVector(Wear.FRandRange(-120,120)*FMath::Abs(Dir.Y),Wear.FRandRange(-120,120)*FMath::Abs(Dir.X),-34),
+                            FVector(Wear.FRandRange(45,90)),FRotator(Wear.FRandRange(-20,20),Wear.FRandRange(0,360),0),false);
+                }
+                bool Deep = true;
+                for (int32 J=-1;J<=1;++J) for (int32 I=-1;I<=1;++I) if (Cell(X+I,Y+J)) Deep = false;
+                const float Roll = Wear.FRand();
+                if (Deep && Roll<.1f && Hung<14 && Shapes.Contains(TEXT("PChains")))
+                {
+                    Place(Detail,TEXT("PChains"),NAME_None,At-FVector(0,0,480),FVector(100),FRotator(0,Wear.FRandRange(-30,30)+90*Wear.RandRange(0,1),0),false);
+                    ++Hung;
+                }
+                else if (Deep && Roll<.17f)
+                    Place(Detail,Shapes.Contains(TEXT("RVDrift")) ? FName(TEXT("RVDrift")) : FName(TEXT("RootSpur")),NAME_None,At-FVector(0,0,70),
+                        FVector(Wear.FRandRange(260,380)),FRotator(Wear.FRandRange(-25,25),Wear.FRandRange(0,360),0),false);
                 continue;
             }
             const bool North = Cell(X,Y-1)!=0;
@@ -622,7 +671,7 @@ void AGoblinDenMode::MakeDungeon()
     SecretActor = Group(TEXT("Fractured secret passage"),Secret);
     Piece(SecretActor,TEXT("Block"),Slate,Secret+FVector(0,0,100),FVector(125,326,196));
     for (int32 I=0;I<5;I++)
-        Piece(SecretActor,TEXT("Block"),TEXT("Cold"),Secret+FVector(66,-47+I*18,29+I*29),FVector(3,5,39),FRotator(0,0,-24+I*13),false);
+        Piece(SecretActor,TEXT("Block"),TEXT("Cold"),Secret+FVector(66*Layout->SecretFace,-47+I*18,29+I*29),FVector(3,5,39),FRotator(0,0,-24+I*13),false);
     const FVector Cache = Center(Layout->Cache);
     ChestActor = Group(TEXT("Hidden reliquary"),Cache);
     for (float Side : {-1.f,1.f})
@@ -658,7 +707,7 @@ void AGoblinDenMode::MakeDungeon()
         {
             bool Empty=true;
             for(int J=-1;J<=1;++J) for(int I=-1;I<=1;++I) if(Cell(X+I,Y+J)) Empty=false;
-            if(!Empty) continue;
+            if(!Empty || ZoneAt(X,Y)==DenZone::Chasm) continue;
             if(Level==1 && !Giant.IsNone() && ((X/3+Y/3)&1)) continue; // fewer giants, so the skyline reads as trees rather than tangles
             const FVector Base=Center({X,Y})-FVector(0,0,101);
             const float Size=Scatter.FRandRange(110,185);
@@ -671,7 +720,7 @@ void AGoblinDenMode::MakeDungeon()
             }
         }
         DressRealm(Place,Detail);
-        for(int Id=0;Id<Layout->Rooms.Num();++Id)
+        for(int Id=0;!Layout->Handmade && Id<Layout->Rooms.Num();++Id)
         {
             const FVector P=Center(Layout->Rooms[Id]);
             if(Id!=4 && Id%2==0) Place(Detail,TEXT("FloorRose"),NAME_None,P+FVector(0,0,2),FVector(157),FRotator::ZeroRotator,false);

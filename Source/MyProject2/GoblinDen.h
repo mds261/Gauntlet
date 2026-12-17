@@ -13,6 +13,10 @@ class UPointLightComponent; class UStaticMeshComponent; class UMaterialInstanceD
 class USoundBase; class UStaticMesh; class UMaterialInterface;
 
 struct FDenTrapCell { FIntPoint Cell; int32 Type; };
+// A hand-placed prop on a handmade floor. Solid props stand on a value-8 cell.
+struct FDenProp { FIntPoint Cell; FName Shape; float Yaw=0; float Scale=1; bool Solid=false; bool Lit=false; };
+// Handmade floor zones (FDenLayout::Zones, per cell, void cells included).
+namespace DenZone { enum : uint8 { None, Entrance, Courtyard, Barracks, Catacombs, Chasm, Bridge, Camp, Treasury, Cathedral }; }
 struct FDenLayout
 {
     TArray<uint8> Cells;
@@ -22,12 +26,19 @@ struct FDenLayout
     int32 Width=27, Height=16;
     TArray<FIntPoint> Rooms;
     TArray<FIntPoint> Solids; // cells holding free-standing cover (value 8)
+    // Secret reliquary door faces (+1 floor to the east, -1 to the west), the treasury vault and its door,
+    // the floor cells in front of both, and the first enemy pack. Generated floors move these per run.
+    int32 SecretFace=1;
+    FIntPoint SecretEntry=FIntPoint(6,10), Vault=FIntPoint(2,50), VaultDoor=FIntPoint(5,50), VaultEntry=FIntPoint(6,50), FirstPack=FIntPoint(12,30);
+    bool Handmade=false;
+    TArray<uint8> Zones;
+    TArray<FDenProp> Props;
 };
 
 // Per-floor look: stone multiplier, banner cloth, lamp, key light, fog inscatter and density scale.
 struct FDenMood { FLinearColor Stone, Cloth, Lamp, Key, Fog; float Density; };
 
-enum class EFindKind : uint8 { Gold, Key, Wall, Shrine, Waystone, Cursed, Supplies, Rations };
+enum class EFindKind : uint8 { Gold, Key, Wall, Shrine, Waystone, Cursed, Supplies, Rations, Hoard, Mimic, Gilded };
 struct FDenFind
 {
     FIntPoint Cell;
@@ -140,6 +151,8 @@ public:
     bool IsExpedition() const { return Layout==&Expedition; }
     bool Finale() const { return !IsExpedition() || FloorIndex==4; }
     void PlanExpedition();
+    void PlanAbbey();
+    int32 RunSeed=0; // rolled each time a floor is planned; moves secrets, waystones and mimics
     void DressExpedition();
     void ExpeditionTick(float Delta);
     void CheckGate();

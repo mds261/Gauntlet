@@ -24,6 +24,9 @@ void AGoblinDenMode::PlanExpedition()
     D.Width=80; D.Height=60;
     D.Cells.Init(0,D.Width*D.Height);
     FRandomStream R(3571+Level*3217+FloorIndex*131);
+    if(Level==0 && FloorIndex==0) { PlanAbbey(); return; }
+    // Per-run luck: which corner hides the reliquary, where the waystones stand, whether a chest bites.
+    FRandomStream Luck(RunSeed*31+Level*977+FloorIndex*131+7);
     auto TileAt=[&](int X,int Y)->uint8& { return D.Cells[Y*D.Width+X]; };
     auto Rect=[&](int X,int Y,int W,int H,uint8 Kind=1)
     {
@@ -32,7 +35,7 @@ void AGoblinDenMode::PlanExpedition()
     const int GateRow[]={1,0,2,0,1};
     const int Lane=GateRow[FloorIndex]*20+10;
     D.Start={8,30}; D.Gate={63,Lane}; D.Boss={71,Lane}; D.Exit={76,Lane};
-    D.Secret={5,10}; D.Cache={2,10}; D.Oath={26,30}; D.Crossing={17,30};
+    D.Oath={26,30}; D.Crossing={17,30};
     // Vary the route itself: column loops, a winding switchback, a central
     // crossing, then a ring. Every pattern keeps a route to both key wings.
     const int TopLinks[]={15,8,5,6,9}, BottomLinks[]={15,1,10,6,9};
@@ -71,15 +74,20 @@ void AGoblinDenMode::PlanExpedition()
             }
         }
     }
-    Rect(2,10,1,2,3); TileAt(4,10)=3; TileAt(5,10)=4;
-    Rect(2,50,1,2,7); TileAt(4,50)=7; TileAt(5,50)=6;
+    const bool Swap=(Luck.RandRange(0,1)==1);
+    const int SY=Swap?50:10, VY=Swap?10:50;
+    D.Secret={5,SY}; D.Cache={2,SY}; D.SecretEntry={6,SY};
+    D.Vault={2,VY}; D.VaultDoor={5,VY}; D.VaultEntry={6,VY};
+    Rect(2,SY,1,2,3); TileAt(4,SY)=3; TileAt(5,SY)=4;
+    Rect(2,VY,1,2,7); TileAt(4,VY)=7; TileAt(5,VY)=6;
     Rect(71,Lane,6,6); Rect(63,Lane,2,0); TileAt(63,Lane)=2;
     for(int X=17;X<19;++X) for(int Sign:{-1,1}) TileAt(X,30+Sign)=5;
 
     auto Put=[&](int X,int Y,EFindKind Kind){ Finds.Add({{X,Y},Kind}); };
-    Put(5,50,EFindKind::Wall); Put(2,50,EFindKind::Gold);
+    Put(D.VaultDoor.X,D.VaultDoor.Y,EFindKind::Wall); Put(D.Vault.X,D.Vault.Y,EFindKind::Gold);
     Put(26,32,EFindKind::Shrine);
-    Put(10,12,EFindKind::Waystone); Put(10,52,EFindKind::Waystone);
+    const FIntPoint WayN=(Luck.RandRange(0,1)==1)?FIntPoint(10,12):FIntPoint(13,11), WayS=(Luck.RandRange(0,1)==1)?FIntPoint(10,52):FIntPoint(13,51);
+    Put(WayN.X,WayN.Y,EFindKind::Waystone); Put(WayS.X,WayS.Y,EFindKind::Waystone);
     const int North=1+R.RandRange(0,2), South=9+R.RandRange(0,2);
     for(int Id=0;Id<12;++Id)
     {
@@ -88,6 +96,10 @@ void AGoblinDenMode::PlanExpedition()
             Id==4 ? EFindKind::Supplies : Id%3==0 ? EFindKind::Cursed : EFindKind::Gold);
         if(Id%2) Put(P.X+2,P.Y-2,EFindKind::Rations);
     }
+    // One ordinary chest in three runs is a mimic.
+    TArray<int32> Plain;
+    for(int I=0;I<Finds.Num();++I) if(Finds[I].Kind==EFindKind::Gold && Finds[I].Cell!=D.Vault) Plain.Add(I);
+    if(Plain.Num() && Luck.FRand()<.34f) Finds[Plain[Luck.RandRange(0,Plain.Num()-1)]].Kind=EFindKind::Mimic;
     StampSolids();
 }
 
@@ -111,15 +123,23 @@ void AGoblinDenMode::DressExpedition()
             Lamp(A,P+FVector(0,0,100),FLinearColor(.09,.65,1),2300,418,false);
             continue;
         }
-        const bool Key=F.Kind==EFindKind::Key, Curse=F.Kind==EFindKind::Cursed;
-        Piece(A,TEXT("VesperChest"),NAME_None,P,FVector(F.Kind==EFindKind::Rations?67:107));
-        if(Key || Curse) Piece(A,TEXT("Crystal"),Key?TEXT("Gold"):TEXT("BloodGlow"),P+FVector(0,0,135),FVector(47,47,85));
-        Lamp(A,P+FVector(0,0,115),Curse?FLinearColor(1,.03,.01):FLinearColor(1,.61,.09),Key?2900:990,370,false);
+        if(F.Kind==EFindKind::Hoard)
+        {
+            Piece(A,Shapes.Contains(TEXT("PGold"))?TEXT("PGold"):TEXT("VesperChest"),NAME_None,P,FVector(62),FRotator(0,F.Cell.X*37.f+F.Cell.Y*11.f,0));
+            Lamp(A,P+FVector(0,0,90),FLinearColor(1,.62,.16),1500,330,false);
+            continue;
+        }
+        const bool Key=F.Kind==EFindKind::Key, Curse=F.Kind==EFindKind::Cursed, Gild=F.Kind==EFindKind::Gilded;
+        Piece(A,TEXT("VesperChest"),NAME_None,P,FVector(F.Kind==EFindKind::Rations?67:Gild?128:107));
+        if(Key || Curse || Gild) Piece(A,TEXT("Crystal"),Curse?TEXT("BloodGlow"):TEXT("Gold"),P+FVector(0,0,Gild?160:135),FVector(47,47,Gild?110:85));
+        // A mimic's glow runs a shade redder than an honest chest's: the only tell.
+        const FLinearColor Glow=Curse?FLinearColor(1,.03,.01):F.Kind==EFindKind::Mimic?FLinearColor(1,.42,.08):FLinearColor(1,.61,.09);
+        Lamp(A,P+FVector(0,0,115),Glow,Key?2900:Gild?4200:990,Gild?520:370,false);
     }
     AddEnemy(5,Center(Layout->Rooms[6]));
     AddEnemy(4,Center(Layout->Rooms[7]));
     AddEnemy(4,Center(Layout->Rooms[2]));
-    Pack({12,30},4);
+    Pack(Layout->FirstPack,4);
 }
 
 int32 AGoblinDenMode::NearbyFind() const
@@ -145,6 +165,8 @@ const TCHAR* AGoblinDenMode::FindPrompt() const
         case EFindKind::Waystone: return TEXT("R / A   Cross to opposite wing");
         case EFindKind::Cursed: return TEXT("R / A   Cursed hoard   /   Wake its guards");
         case EFindKind::Rations: return TEXT("R / A   Eat provisions");
+        case EFindKind::Hoard: return TEXT("R / A   Gather the hoard");
+        case EFindKind::Gilded: return TEXT("R / A   Open gilded chest");
         default: return TEXT("R / A   Open chest");
     }
 }
@@ -155,7 +177,9 @@ void AGoblinDenMode::ClaimFind(int32 I)
     const FVector P=Center(F.Cell);
     if(F.Kind==EFindKind::Waystone)
     {
-        HeroPosition=Center({10,F.Cell.Y==12?52:12});
+        FIntPoint To=F.Cell;
+        for(const FDenFind& O:Finds) if(&O!=&F && O.Kind==EFindKind::Waystone) To=O.Cell;
+        HeroPosition=Center(To);
         FlowOrigin={-1,-1};
         Invulnerable=1.5f;
         UpdateCamera(0,true);
@@ -194,6 +218,26 @@ void AGoblinDenMode::ClaimFind(int32 I)
             {
                 Gold+=55; Pack(F.Cell,8); SendNotice(TEXT("+55 gold   /   Tomb guards awoken"));
             }
+            else if(F.Kind==EFindKind::Hoard)
+            {
+                const int Coins=24+(F.Cell.X*7+F.Cell.Y*13+RunSeed)%17;
+                Gold+=Coins; F.Actor->Destroy(); F.Actor=nullptr;
+                SendNotice(FString::Printf(TEXT("+%d gold"),Coins));
+            }
+            else if(F.Kind==EFindKind::Mimic)
+            {
+                // The lid was a jaw. Its keeper climbs out with two guards; the gold inside is real.
+                Gold+=45; Shake=FMath::Max(Shake,.6f);
+                AddEnemy(4,P+FVector(260,0,0)); Pack(F.Cell,2);
+                Sound(TEXT("stairs"),P);
+                SendNotice(TEXT("Mimic!   /   +45 gold"));
+            }
+            else if(F.Kind==EFindKind::Gilded)
+            {
+                Gold+=90; Tonics+=2; Fury=100; Health=MaxHealth; Shake=FMath::Max(Shake,.35f);
+                SendNotice(TEXT("Gilded chest   /   +90 gold   +2 tonics   /   Fury and health restored"),2.5f);
+                Burst(P+FVector(0,0,120),TEXT("Spark"),40,420);
+            }
             else
             {
                 Gold+=20; ++Tonics; SendNotice(TEXT("+20 gold   /   +1 tonic"));
@@ -201,7 +245,10 @@ void AGoblinDenMode::ClaimFind(int32 I)
         }
     }
     Sound(TEXT("coin"),HeroPosition);
-    Burst(P+FVector(0,0,88),TEXT("Gold"),24,300);
+    // Opening anything is a moment: a heavier burst and a small kick of the camera.
+    const bool Big=F.Kind==EFindKind::Gilded || F.Kind==EFindKind::Hoard || F.Kind==EFindKind::Cursed;
+    Burst(P+FVector(0,0,88),TEXT("Gold"),Big?44:30,Big?420:330);
+    if(F.Kind!=EFindKind::Shrine && F.Kind!=EFindKind::Rations) Shake=FMath::Max(Shake,.18f);
 }
 
 void AGoblinDenMode::CheckGate()
@@ -304,20 +351,42 @@ void AGoblinDenMode::ExpeditionQA()
     if(Frame==1)
     {
         Layout=&Expedition;
-        for(Level=0;Level<3;++Level) for(FloorIndex=0;FloorIndex<5;++FloorIndex)
+        for(Level=0;Level<3;++Level) for(FloorIndex=0;FloorIndex<5;++FloorIndex) for(RunSeed=1;RunSeed<=(Level+FloorIndex==0?8:3);++RunSeed)
         {
             Finds.Reset(); PlanExpedition();
             HeroPosition=Center(Layout->Start);
             GateOpen=SecretOpen=false;
             FlowOrigin={-1,-1}; RebuildFlow();
             auto Reach=[&](FIntPoint C){return Flow[C.Y*Layout->Width+C.X]>=0;};
-            Verify(!Reach(Layout->Exit) && !Reach(Layout->Cache) && !Reach({2,50}),TEXT("locks"));
+            Verify(!Reach(Layout->Exit) && !Reach(Layout->Cache) && !Reach(Layout->Vault),TEXT("locks"));
             for(auto C:Layout->Nests) Verify(Reach(C),TEXT("nest route"));
-            for(auto& F:Finds) if(F.Cell.X>=6) Verify(Reach(F.Cell),TEXT("pickup route"));
-            Verify(Reach({6,10}) && Reach({6,50}),TEXT("secret entrances"));
+            for(auto& F:Finds)
+            {
+                const uint8 K=Layout->Cells[F.Cell.Y*Layout->Width+F.Cell.X];
+                if(K==1) Verify(Reach(F.Cell),TEXT("pickup route"));
+                else if(K!=6 && K!=7 && K!=3 && K!=4) { Verify(false,TEXT("pickup on blocked cell")); UE_LOG(LogTemp,Error,TEXT("  find %d at %d,%d kind %d"),int(F.Kind),F.Cell.X,F.Cell.Y,K); }
+            }
+            Verify(Reach(Layout->SecretEntry) && Reach(Layout->VaultEntry),TEXT("secret entrances"));
             GateOpen=SecretOpen=true; FlowOrigin={-1,-1}; RebuildFlow();
             Verify(Reach(Layout->Exit) && Reach(Layout->Cache),TEXT("exit route"));
-            UE_LOG(LogTemp,Display,TEXT("EXPEDITION plan %d solids %d"),Level*5+FloorIndex,Layout->Solids.Num());
+            if(RunSeed==1) UE_LOG(LogTemp,Display,TEXT("EXPEDITION plan %d solids %d finds %d"),Level*5+FloorIndex,Layout->Solids.Num(),Finds.Num());
+            if(RunSeed==1 && Level+FloorIndex==0) // ASCII atlas of the handmade Abbey for review
+                for(int Y=0;Y<Layout->Height;++Y)
+                {
+                    FString Row;
+                    for(int X=0;X<Layout->Width;++X)
+                    {
+                        const uint8 K=Layout->Cells[Y*Layout->Width+X];
+                        TCHAR C=TEXT(" .G?SPVv#")[FMath::Min<int>(K,8)];
+                        if(K==1 && Layout->Zones.Num() && Layout->Zones[Y*Layout->Width+X]==DenZone::Bridge) C='=';
+                        for(const FDenFind& F:Finds) if(F.Cell==FIntPoint(X,Y)) C='$';
+                        for(const FIntPoint& N:Layout->Nests) if(N==FIntPoint(X,Y)) C='N';
+                        if(FIntPoint(X,Y)==Layout->Start) C='@';
+                        if(FIntPoint(X,Y)==Layout->Boss) C='B';
+                        Row.AppendChar(C);
+                    }
+                    UE_LOG(LogTemp,Display,TEXT("ABBEY|%s|"),*Row);
+                }
         }
         LoadStage(0,false);
         RebuildFlow();
@@ -329,9 +398,9 @@ void AGoblinDenMode::ExpeditionQA()
     if(Frame==24)
     {
         Screen=1;
-        HeroPosition=Center({6,50}); Interact();
-        Verify(IsWalkable({5,50}),TEXT("vault"));
-        HeroPosition=Center({2,50}); Interact();
+        HeroPosition=Center(Layout->VaultEntry); Interact();
+        Verify(IsWalkable(Layout->VaultDoor),TEXT("vault"));
+        HeroPosition=Center(Layout->Vault); Interact();
         Verify(Gold==20 && Tonics==3,TEXT("treasure"));
         for(auto& F:Finds) if(F.Kind==EFindKind::Key){ HeroPosition=Center(F.Cell); Interact(); }
         Verify(Keys==2 && !GateOpen,TEXT("two keys"));
@@ -396,6 +465,9 @@ void AGoblinDenMode::FloorQA()
         const auto Room=[&](int I){ return Center(Layout->Rooms[I]); };
         const auto Cover=[&](int Pct){ const int N=Layout->Solids.Num(); return N ? Center(Layout->Solids[FMath::Clamp(N*Pct/100,0,N-1)])+FVector(660,330,0) : Room(1); };
         Spots={Center(Layout->Start),Cover(5),Center(Layout->Oath),Cover(30),Cover(55),Cover(80),Center(Layout->Boss),Center({Layout->Crossing.X+4,Layout->Crossing.Y})};
+        // The handmade Abbey: one shot per place (entrance, barracks, camp, catacombs, island, treasury, vault, cathedral),
+        // overviews of the courtyard and the chasm.
+        if(Layout->Handmade) Spots={Room(4)+FVector(-300,0,0),Room(0),Room(2),Room(3),Room(6),Room(7),Room(11)+FVector(-330,0,0),Room(10),Room(5),Room(6)};
         for(FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
     }
     const int Slot=(Frame-2)/14, Step=(Frame-2)%14;

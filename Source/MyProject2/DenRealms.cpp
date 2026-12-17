@@ -78,7 +78,7 @@ void AGoblinDenMode::StampSolids()
 {
     auto& D=Expedition;
     D.Solids.Reset();
-    TArray<FIntPoint> Keep={D.Start,D.Oath,D.Crossing,D.Gate,D.Boss,D.Exit,D.Secret,D.Cache,{12,30}};
+    TArray<FIntPoint> Keep={D.Start,D.Oath,D.Crossing,D.Gate,D.Boss,D.Exit,D.Secret,D.Cache,D.FirstPack,D.SecretEntry,D.VaultEntry};
     Keep.Append(D.Rooms); // enemies start at room centres
     Keep.Append(D.Nests);
     for(const FDenTrapCell& T:D.Traps) Keep.Add(T.Cell);
@@ -166,9 +166,22 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
         return X<0 || Y<0 || X>=Layout->Width || Y>=Layout->Height ? 0 : int(Layout->Cells[Y*Layout->Width+X]);
     };
     const auto Pick=[&](const TCHAR* Name,const TCHAR* Fallback)->FName { return Shapes.Contains(Name) ? FName(Name) : FName(Fallback); };
-    int Burning=0;
+    int Burning=0, Windows=0;
+    const auto Zone=[&](int X,int Y)->uint8
+    {
+        return Layout->Zones.Num() && X>=0 && Y>=0 && X<Layout->Width && Y<Layout->Height ? Layout->Zones[Y*Layout->Width+X] : uint8(DenZone::None);
+    };
+    // Handmade floors place their own props; generated floors draw themed cover on each solid cell.
+    for(const FDenProp& Prop:Layout->Props)
+    {
+        const FName Shape=Pick(*Prop.Shape.ToString(),TEXT("CathedralPier"));
+        const FVector At=Center(Prop.Cell);
+        Put(Parent,Shape,NAME_None,At+FVector(0,0,1),FVector(100*Prop.Scale),FRotator(0,Prop.Yaw,0),Prop.Solid);
+        if(Prop.Lit && Burning<8) { Lamp(Parent,At+FVector(0,0,Prop.Shape==TEXT("PAltar")?190.f:130.f),Prop.Shape==TEXT("PAltar")?FLinearColor(1,.08,.05):M.Lamp,2600,600,false); ++Burning; }
+    }
     for(const FIntPoint& S:Layout->Solids)
     {
+        if(Layout->Handmade) break;
         const uint32 H=Hash(S.X,S.Y,Salt);
         const FName Shape=Pick(T.Solid[H%4],TEXT("CathedralPier"));
         const FVector At=Center(S);
@@ -184,13 +197,40 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
         for(const FIntPoint& D:Dirs)
         {
             if(Kind(X+D.X,Y+D.Y)!=0) continue;
+            if(Zone(X+D.X,Y+D.Y)==DenZone::Chasm || Zone(X,Y)==DenZone::Bridge) continue; // cliff edges stay clear
             if(Kind(X-D.X,Y-D.Y)!=1 || Kind(X-2*D.X,Y-2*D.Y)!=1) continue;
             if(Kind(X+D.Y,Y+D.X)!=1 || Kind(X-D.Y,Y-D.X)!=1) continue; // not a corner
             const float Roll=R.FRand();
-            if(Roll>.34f) continue;
+            const uint8 Here=Zone(X,Y);
+            const bool Busy=Here==DenZone::Barracks || Here==DenZone::Camp || Here==DenZone::Cathedral || Here==DenZone::Treasury;
+            if(Roll>(Layout->Handmade && Busy ? .5f : .34f)) continue;
             const FVector Out(D.X,D.Y,0);
             const bool Large=Roll<.17f;
-            const FName Shape=Pick(Large ? T.Wall[R.RandRange(0,2)] : T.Litter[R.RandRange(0,2)],TEXT("VesperFern"));
+            FName Shape=Pick(Large ? T.Wall[R.RandRange(0,2)] : T.Litter[R.RandRange(0,2)],TEXT("VesperFern"));
+            if(Layout->Handmade)
+            {
+                // Each Abbey place furnishes its own walls.
+                static const TCHAR* ByZone[][3]={
+                    {TEXT("PBanner"),TEXT("PUrn"),TEXT("PBones")},          // corridors
+                    {TEXT("PBanner"),TEXT("PColumn"),TEXT("PStones")},      // entrance
+                    {TEXT("PColumn"),TEXT("PUrn"),TEXT("PStones")},         // courtyard
+                    {TEXT("PRack"),TEXT("PArmour"),TEXT("PBarrel")},        // barracks
+                    {TEXT("PUrn"),TEXT("PBones"),TEXT("PSarcophagus")},     // catacombs
+                    {TEXT("PStones"),TEXT("PBones"),TEXT("PUrn")},          // chasm ledges
+                    {TEXT("PBones"),TEXT("PBones"),TEXT("PBones")},         // bridges (never used)
+                    {TEXT("PCage"),TEXT("PCrate"),TEXT("PBarrel")},         // camp
+                    {TEXT("PStatue"),TEXT("PUrn"),TEXT("PGold")},           // treasury
+                    {TEXT("PGlass"),TEXT("PGlass"),TEXT("PBanner")}};       // cathedral
+                Shape=Pick(ByZone[FMath::Min<int>(Here,9)][R.RandRange(0,2)],TEXT("VesperFern"));
+                if(Shape==TEXT("PGold")) { Put(Parent,Shape,NAME_None,Center({X,Y})+Out*80,FVector(45),FRotator(0,R.FRandRange(0,360),0),false); break; }
+                if(Shape==TEXT("PGlass"))
+                {
+                    // Stained glass sits in the wall face itself and throws coloured light into the nave.
+                    Put(Parent,Shape,NAME_None,Center({X,Y})+Out*150,FVector(100),FRotator(0,(-Out).Rotation().Yaw,0),false);
+                    if(Windows<5) { Lamp(Parent,Center({X,Y})+Out*40+FVector(0,0,260),Windows%2?FLinearColor(.95,.18,.12):FLinearColor(.3,.45,1),2600,620,false); ++Windows; }
+                    break;
+                }
+            }
             const float Inset=Large ? 74.f : 92.f;
             Put(Parent,Shape,NAME_None,Center({X,Y})+Out*(165-Inset)+FVector(R.FRandRange(-20,20)*FMath::Abs(float(D.Y)),R.FRandRange(-20,20)*FMath::Abs(float(D.X)),0),
                 FVector(100*Fit(Shape.ToString())*R.FRandRange(.9f,1.12f)),FRotator(0,(-Out).Rotation().Yaw+R.FRandRange(-8,8),0),false);
@@ -200,7 +240,7 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
     // Low litter on open floor: bones, small urns, fungus. Never tall enough to hide the player.
     for(int Y=2;Y<Layout->Height-2;++Y) for(int X=2;X<Layout->Width-2;++X)
     {
-        if(Kind(X,Y)!=1 || R.FRand()>.09f) continue;
+        if(Kind(X,Y)!=1 || R.FRand()>.09f || Zone(X,Y)==DenZone::Catacombs) continue;
         bool Open=true;
         for(int J=-1;J<=1;++J) for(int I=-1;I<=1;++I) if(Kind(X+I,Y+J)!=1) Open=false;
         if(!Open) continue;

@@ -353,6 +353,7 @@ void AGoblinDenMode::LoadStage(int32 Stage, bool InMenu, bool Hall)
     if(!Hall && !InMenu && !Reel && !FParse::Param(FCommandLine::Get(),TEXT("RootveinQA")) && !FParse::Param(FCommandLine::Get(),TEXT("DenShot")))
     {
         Layout=&Expedition;
+        RunSeed=FMath::Rand();
         PlanExpedition();
     }
     Art.Initialize(1729+Level*91);
