@@ -172,19 +172,19 @@ void ADenHUD::DrawHUD()
     auto Map = [&](float X,float Y,float Size,bool Full)
     {
         const bool Known = Den->SecretOpen;
-        const float MapW = Full ? 27*Size : 17*Size;
-        const float MapH = Full ? 16*Size : 11*Size;
+        const float MapW = Full ? Den->Layout->Width*Size : 17*Size;
+        const float MapH = Full ? Den->Layout->Height*Size : 11*Size;
         Panel(X-12,Y-36,MapW+24,MapH+55,Ink);
         Text(Full ? TEXT("EXPEDITION ATLAS") : TEXT("ATLAS     /     TAB"),X,Y-27,Brass,Full ? 1.0f : .80f);
         const FIntPoint Player = AGoblinDenMode::Tile(Den->HeroPosition);
         const FIntPoint Origin = Full ? FIntPoint(0,0) :
-            FIntPoint(FMath::Clamp(Player.X-8,0,10),FMath::Clamp(Player.Y-5,0,5));
-        for (int32 Row=0; Row<(Full?16:11); Row++)
-            for (int32 Col=0; Col<(Full?27:17); Col++)
+            FIntPoint(FMath::Clamp(Player.X-8,0,Den->Layout->Width-17),FMath::Clamp(Player.Y-5,0,Den->Layout->Height-11));
+        for (int32 Row=0; Row<(Full?Den->Layout->Height:11); Row++)
+            for (int32 Col=0; Col<(Full?Den->Layout->Width:17); Col++)
             {
                 const FIntPoint Cell = Origin+FIntPoint(Col,Row);
-                const uint8 Kind = Den->Layout->Cells[Cell.Y*27+Cell.X];
-                if (Kind==0 || Kind==5 || ((Kind==3 || Kind==4) && !Known)) continue;
+                const uint8 Kind = Den->Layout->Cells[Cell.Y*Den->Layout->Width+Cell.X];
+                if (Kind==0 || Kind>=5 || ((Kind==3 || Kind==4) && !Known)) continue;
                 const bool Seen = Den->Explored.Contains(Cell);
                 if (!Seen && !Full) continue;
                 Rect(X+Col*Size,Y+Row*Size,Size-1,Size-1,Seen ? FLinearColor(.27,.275,.26) : FLinearColor(.075,.082,.084));
@@ -192,20 +192,26 @@ void ADenHUD::DrawHUD()
         auto Mark = [&](FIntPoint Cell,FLinearColor Color,float Scale=1)
         {
             FIntPoint Loc = Cell-Origin;
-            if (Loc.X<0 || Loc.X>=(Full?27:17) || Loc.Y<0 || Loc.Y>=(Full?16:11)) return;
+            if (Loc.X<0 || Loc.X>=(Full?Den->Layout->Width:17) || Loc.Y<0 || Loc.Y>=(Full?Den->Layout->Height:11)) return;
             const float Pad = Size*(1-Scale)*.5f;
             Rect(X+Loc.X*Size+Pad,Y+Loc.Y*Size+Pad,Size*Scale-1,Size*Scale-1,Color);
         };
         for (const FDenNest& Nest : Den->Nests)
         {
             const FIntPoint Cell = AGoblinDenMode::Tile(Nest.Center);
-            if (Nest.Health>0 && Den->Explored.Contains(Cell)) Mark(Cell,Crimson,.75);
+            if (Nest.Health>0 && (Full || Den->Explored.Contains(Cell))) Mark(Cell,Crimson,Full?1.35:.75);
         }
         for (const FDenTrapCell& Trap : Den->Layout->Traps) if (Den->Explored.Contains(Trap.Cell)) Mark(Trap.Cell,Brass,.65);
-        if (Den->GateOpen || Den->Explored.Contains(Den->Layout->Gate)) Mark(Den->Layout->Gate,Den->GateOpen ? Teal : Brass);
+        for(const auto& Find:Den->Finds)
+        {
+            if(Find.Taken || Find.Kind==EFindKind::Wall || (Find.Cell.X<5 && !Den->Explored.Contains(Find.Cell))) continue;
+            if(Find.Kind==EFindKind::Key && Full) Mark(Find.Cell,Gold,1.95);
+            else if(Den->Explored.Contains(Find.Cell)) Mark(Find.Cell,Find.Kind==EFindKind::Waystone?Teal:Gold,1.12);
+        }
+        if (Full || Den->GateOpen || Den->Explored.Contains(Den->Layout->Gate)) Mark(Den->Layout->Gate,Den->GateOpen ? Teal : Brass,1.55);
         if (Known && !Den->CacheOpen) Mark(Den->Layout->Cache,Brass,.8);
         if (Den->BossDefeated) Mark(Den->Layout->Exit,Teal);
-        Mark(Player,Bone);
+        Mark(Player,Bone,Full?1.6:1);
     };
 
     if (Den->Screen==0)
@@ -290,7 +296,7 @@ void ADenHUD::DrawHUD()
             const bool Active=I<=Den->Lit;
             Panel(X-130,Y,260,60,Near==I ? FLinearColor(.14,.074,.029,.94) : Night);
             Centered(Den->StageName(I),X,Y+6,Bone,1.13,true);
-            const FString State=Active ? (Den->HasSeal(I) ? TEXT("CLEARED   /   REVISIT") : TEXT("OPEN")) :
+            const FString State=Active ? (Den->HasSeal(I) ? FString(TEXT("CLEARED   /   REVISIT")) : FString::Printf(TEXT("FLOOR  %d / 5"),Den->Checkpoints[I]+1)) :
                 FString(I==Next ? TEXT("Offer ") : TEXT("Requires "))+Den->Artifact(I-1);
             Centered(State,X,Y+33,I==Next ? Gold : Active ? Teal : Muted,.93);
         }
@@ -327,7 +333,9 @@ void ADenHUD::DrawHUD()
     Panel(28,27,328,108,Night);
     Text(FString::Printf(TEXT("DEPTH   %02d / 03          RELICS   %d / 6"),Den->Level+1,
         FMath::CountBits(static_cast<uint64>(Den->Relics))),47,39,Brass,.86);
-    Text(AGoblinDenMode::StageName(Den->Level),46,63,Bone,1.5,true);
+    if(Den->IsExpedition())
+        Text(FString::Printf(TEXT("%d-%d   %s"),Den->Level+1,Den->FloorIndex+1,Den->FloorTitle()),46,63,Bone,1.28,true);
+    else Text(AGoblinDenMode::StageName(Den->Level),46,63,Bone,1.5,true);
     Jewel(53,111,6,Gold,2);
     Text(Den->Objective(),70,98,Ivory,1.02);
     if (Den->Screen==1 || Den->Screen==2) Map(W-199,64,9.5f,false);
@@ -464,7 +472,7 @@ void ADenHUD::DrawHUD()
             Centered(Den->Notice,W*.5f,117,Ivory,.95);
         }
         auto Near = [&](FIntPoint At,float Radius) { return FVector::Dist2D(Den->HeroPosition,AGoblinDenMode::Center(At))<Radius; };
-        const TCHAR* Prompt = nullptr;
+        const TCHAR* Prompt = Den->FindPrompt();
         if (!Den->SecretOpen && Near(Den->Layout->Secret,385)) Prompt = TEXT("R  /  A     Inspect fractured stone");
         else if (Den->SecretOpen && !Den->CacheOpen && Near(Den->Layout->Cache,225)) Prompt = TEXT("R  /  A     Open the reliquary");
         else if (!Den->OathLit && Near(Den->Layout->Oath,208)) Prompt = TEXT("R  /  A     Kindle the oath fire");
@@ -482,16 +490,28 @@ void ADenHUD::DrawHUD()
         Rect(0,0,W,H,FLinearColor(.012,.014,.018,.74));
         if (Den->Screen==3)
         {
-            const float Size = FMath::Min(22.f,H/29);
-            const float X = (W-27*Size-250)*.5f, Y=(H-16*Size)*.5f;
+            const float Size = FMath::Min3(22.f,(H-115)/Den->Layout->Height,(W-330)/Den->Layout->Width);
+            const float X = (W-Den->Layout->Width*Size-250)*.5f, Y=(H-Den->Layout->Height*Size)*.5f;
             Map(X,Y,Size,true);
-            Panel(X+27*Size+25,Y-36,241,16*Size+55,Ink);
-            Text(TEXT("THE DESCENT"),X+27*Size+41,Y-22,Brass,.95);
-            Text(TEXT("White    Champion"),X+27*Size+41,Y+25,Ivory,.85);
-            Text(TEXT("Red        Nest"),X+27*Size+41,Y+53,Crimson,.85);
-            Text(TEXT("Gold       Trap or cache"),X+27*Size+41,Y+81,Brass,.85);
-            Text(TEXT("Teal        Open gate"),X+27*Size+41,Y+109,Teal,.85);
-            Text(TEXT("TAB  /  VIEW   Close atlas"),X+27*Size+41,Y+16*Size-16,Muted,.72);
+            Panel(X+Den->Layout->Width*Size+25,Y-36,241,Den->Layout->Height*Size+55,Ink);
+            Text(TEXT("THE DESCENT"),X+Den->Layout->Width*Size+41,Y-22,Brass,.95);
+            Text(TEXT("White    Champion"),X+Den->Layout->Width*Size+41,Y+25,Ivory,.85);
+            Text(TEXT("Red        Nest"),X+Den->Layout->Width*Size+41,Y+53,Crimson,.85);
+            Text(TEXT("Gold       Keys / spoils"),X+Den->Layout->Width*Size+41,Y+81,Brass,.85);
+            Text(TEXT("Teal        Gate / warp"),X+Den->Layout->Width*Size+41,Y+109,Teal,.85);
+            if(Den->IsExpedition())
+            {
+                const float Info=X+Den->Layout->Width*Size+41;
+                Text(TEXT("Cross both wings"),Info,Y+161,Bone,1);
+                Text(TEXT("Take the two large gold"),Info,Y+194,Ivory,.82);
+                Text(TEXT("keys and break nests."),Info,Y+215,Ivory,.82);
+                Text(TEXT("Look for cracked stone."),Info,Y+251,Brass,.82);
+                Text(TEXT("Spend gold at the statue"),Info,Y+285,Ivory,.82);
+                Text(TEXT("in the central hall."),Info,Y+306,Ivory,.82);
+                Text(TEXT("R / A   Interact"),Info,Y+354,Teal,.85);
+                Text(TEXT("Wheel   Adjust zoom"),Info,Y+380,Muted,.82);
+            }
+            Text(TEXT("TAB  /  VIEW   Close atlas"),X+Den->Layout->Width*Size+41,Y+Den->Layout->Height*Size-16,Muted,.72);
             return;
         }
         const float X=(W-534)*.5f, Y=(H-294)*.5f;

@@ -266,6 +266,7 @@ void AGoblinDenMode::MakeNest(FIntPoint Cell, FName Ground)
 {
     FDenNest& Nest = Nests.AddDefaulted_GetRef();
     Nest.Center = Center(Cell);
+    Nest.Breed=IsExpedition()?(Nests.Num()+FloorIndex)%3:0;
     Nest.Maximum = Nest.Health = 117 + Level*24.f;
     Nest.Spawn = Art.FRandRange(1.5f,4.f);
     const FVector At = Nest.Center;
@@ -308,7 +309,7 @@ void AGoblinDenMode::UpdateNests(float Delta)
     {
         if (Nest.Health <= 0) continue;
         Nest.Flinch = FMath::Max(0.f,Nest.Flinch-Delta);
-        const bool Nearby = FVector::DistSquared2D(HeroPosition,Nest.Center) < FMath::Square(1125.f);
+        const bool Nearby = FVector::DistSquared2D(HeroPosition,Nest.Center) < FMath::Square(IsExpedition()?2210.f:1125.f);
         if (Nest.Exposed > 0)
         {
             Nest.Exposed -= Delta;
@@ -316,8 +317,29 @@ void AGoblinDenMode::UpdateNests(float Delta)
             {
                 const FVector Mouth = Nest.Center+Nest.Opening*87;
                 const FVector Entry = Slide(Nest.Center,Nest.Opening*175,44);
-                AddEnemy(Art.RandRange(0,Level==0 ? 1 : 2),Entry);
-                Foes.Last().Recovery = .42f;
+                if(!IsExpedition())
+                {
+                    AddEnemy(Art.RandRange(0,Level==0 ? 1 : 2),Entry);
+                    Foes.Last().Recovery=.42f;
+                }
+                else
+                {
+                    int Living=0, Local=0;
+                    for(const auto& E:Foes) if(E.Health>0 && E.Type<3)
+                    {
+                        ++Living;
+                        if(FVector::DistSquared2D(E.Origin,Entry)<FMath::Square(95.f)) ++Local;
+                    }
+                    const int Count=Nest.Breed==0?4:Nest.Breed==1?3:2;
+                    for(int I=0; I<Count && Living+I<54 && Local+I<9; ++I)
+                    {
+                        const int Type=I==0?Nest.Breed:0;
+                        const FVector Side=FVector::CrossProduct(Nest.Opening,FVector::UpVector);
+                        AddEnemy(Type,Slide(Entry,Side*((I-(Count-1)*.5f)*88),44));
+                        auto& E=Foes.Last();
+                        E.Origin=Entry; E.Recovery=.52f; E.Alert=true;
+                    }
+                }
                 Burst(Mouth+FVector(0,0,45),TEXT("Blood"),14,215);
                 Sound(TEXT("trap_release"),Mouth,.52f);
             }
@@ -331,8 +353,9 @@ void AGoblinDenMode::UpdateNests(float Delta)
                 const FVector Entrance = Nest.Center+Nest.Opening*175;
                 for (const FDenFoe& Foe : Foes)
                     if (Foe.Health>0 && Foe.Type<3 && FVector::DistSquared2D(Foe.Origin,Entrance)<FMath::Square(95.f)) ++Alive;
-                Nest.Spawn = Alive>=3 ? 2.2f : 8.4f-Level*.8f;
-                if (Alive < 3)
+                const int Cap=IsExpedition()?9:3;
+                Nest.Spawn = Alive>=Cap ? 1.6f : IsExpedition()?2.65f+Nest.Breed*.55f : 8.4f-Level*.8f;
+                if (Alive < Cap)
                 {
                     Nest.Exposed = 1.19f;
                     Sound(TEXT("nest_open"),Nest.Center,.9f);

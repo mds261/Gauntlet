@@ -371,19 +371,20 @@ void AGoblinDenMode::MakeDungeon()
             Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Mesh->SetGenerateOverlapEvents(false);
             Mesh->SetCastShadow(Shadows);
+            if(IsExpedition() && Parent!=Bed) Mesh->SetCullDistances(4000,4900);
         }
         Mesh->AddInstance(FTransform(Rotation,At,Size/100),true);
     };
-    Place(Bed,TEXT("Block"),TEXT("Void"),Center(FIntPoint(13,8))-FVector(0,0,130),FVector(10500,6700,53),FRotator::ZeroRotator,false);
+    Place(Bed,TEXT("Block"),TEXT("Void"),Center({Layout->Width/2,Layout->Height/2})-FVector(0,0,130),FVector(Step*(Layout->Width+6),Step*(Layout->Height+6),53),FRotator::ZeroRotator,false);
     const auto Cell = [&](int32 X,int32 Y)
     {
-        return X<0 || X>=27 || Y<0 || Y>=16 ? 0 : static_cast<int32>(Layout->Cells[Y*27+X]);
+        return X<0 || X>=Layout->Width || Y<0 || Y>=Layout->Height ? 0 : static_cast<int32>(Layout->Cells[Y*Layout->Width+X]);
     };
     // Use a separate stream so dressing never changes enemy or trap rolls.
     FRandomStream Wear(1751+Level*571);
-    for (int32 Y=0;Y<16;Y++)
+    for (int32 Y=0;Y<Layout->Height;Y++)
     {
-        for (int32 X=0;X<27;X++)
+        for (int32 X=0;X<Layout->Width;X++)
         {
             const FVector At = Center(FIntPoint(X,Y));
             const int32 Type = Cell(X,Y);
@@ -405,7 +406,9 @@ void AGoblinDenMode::MakeDungeon()
                             Place(Detail,TEXT("VesperFern"),NAME_None,At+Ray*142,FVector(Wear.FRandRange(72,108)),(-Ray).Rotation());
                         }
                 }
-                if (Shapes.Contains(TEXT("RootSpur")) && (X + Y * 3) % (Level == 2 ? 11 : 5) == 0)
+                if (Shapes.Contains(TEXT("RootSpur")) && (IsExpedition() ?
+                    (Type==1 && (!Cell(X-1,Y) || !Cell(X+1,Y) || !Cell(X,Y-1) || !Cell(X,Y+1)) && Wear.FRand()<.32f) :
+                    (X + Y * 3) % (Level == 2 ? 11 : 5) == 0))
                 {
                     const FRotator Lean(0,Art.FRandRange(0,359),0);
                     const float Spread=Art.FRandRange(78,118);
@@ -588,7 +591,48 @@ void AGoblinDenMode::MakeDungeon()
 
     // Distant skyline: giants beyond the maze so the horizon is never empty. Own random stream, shadows off.
     const FName Giant = Level==1 ? Kit(TEXT("TVElder")) : Level==2 ? Kit(TEXT("CEChimney")) : FName(NAME_None);
-    if (!Giant.IsNone())
+    if(IsExpedition())
+    {
+        // Landmarks sit in the unwalkable void between corridors, below the near wall.
+        FRandomStream Scatter(741+Level*17+FloorIndex);
+        for(int Y=1;Y<Layout->Height;Y+=3) for(int X=1;X<Layout->Width;X+=3)
+        {
+            bool Empty=true;
+            for(int J=-1;J<=1;++J) for(int I=-1;I<=1;++I) if(Cell(X+I,Y+J)) Empty=false;
+            if(!Empty) continue;
+            const FVector Base=Center({X,Y})-FVector(0,0,101);
+            const float Size=Scatter.FRandRange(110,185);
+            const FRotator Spin(0,Scatter.FRandRange(0,360),0);
+            Place(Detail,Giant.IsNone()?FName(TEXT("CathedralPier")):Giant,NAME_None,Base,FVector(Size,Size,92),Spin,false);
+            if(Level==0)
+            {
+                Place(Detail,TEXT("ShaleFall"),NAME_None,Base,FVector(458),Spin,false);
+                if(Shapes.Contains(TEXT("RootSpur"))) Place(Detail,TEXT("RootSpur"),NAME_None,Base+FVector(0,0,104),FVector(247),Spin,false);
+            }
+        }
+        for(int Id=0;Id<Layout->Rooms.Num();++Id)
+        {
+            const FVector P=Center(Layout->Rooms[Id]);
+            if(Id!=4 && Id%2==0) Place(Detail,TEXT("FloorRose"),NAME_None,P+FVector(0,0,2),FVector(157),FRotator::ZeroRotator,false);
+            if(Id==4)
+            {
+                for(int Side:{-1,1})
+                {
+                    const FVector EntryStatue=Launch+FVector(427,Side*333,1);
+                    Place(Detail,TEXT("VigilSaint"),NAME_None,EntryStatue,FVector(110),FRotator(0,144,0));
+                    Place(Detail,TEXT("VesperFern"),NAME_None,EntryStatue+FVector(46,18,0),FVector(112));
+                    Lamp(Detail,EntryStatue+FVector(-90,24,115),FireColor[Level],3200,435);
+                }
+            }
+            for(int Side:{-1,1})
+            {
+                const FVector Site=P+FVector(Side*947,-1070,0);
+                Place(Detail,Id%3==0?TEXT("VigilSaint"):Id%3==1?TEXT("ChoirBier"):TEXT("ChoirBell"),NAME_None,Site,FVector(110),FRotator(0,90,0));
+                Place(Detail,TEXT("Votive"),NAME_None,Site+FVector(0,115,0),FVector(70));
+            }
+        }
+    }
+    else if (!Giant.IsNone())
     {
         AActor* Far = Group(TEXT("Distant skyline"),FVector::ZeroVector);
         FRandomStream Sky(9100+Level*37);
@@ -667,10 +711,14 @@ void AGoblinDenMode::MakeDungeon()
         Lamp(Detail,Site-Wall*72+FVector(0,0,124),FireColor[Level],1800,426);
     }
     const FIntPoint Watch[]={{11,12},{13,7},{5,4}};
-    AddEnemy(5,Center(Watch[Level])+FVector(0,52,0));
-    if(Level>0) AddEnemy(5,Center(Level==1 ? FIntPoint(6,2) : FIntPoint(14,11)));
-    AddEnemy(4,Center(Camps[Level]));
-    AddEnemy(3,Boss);
+    if(IsExpedition()) DressExpedition();
+    else
+    {
+        AddEnemy(5,Center(Watch[Level])+FVector(0,52,0));
+        if(Level>0) AddEnemy(5,Center(Level==1 ? FIntPoint(6,2) : FIntPoint(14,11)));
+        AddEnemy(4,Center(Camps[Level]));
+    }
+    if(Finale()) AddEnemy(3,Boss);
     const FVector Exit = Center(Layout->Exit);
     FireGate = Group(TEXT("Fire gate"),Exit);
     Piece(FireGate,TEXT("Cylinder"),TEXT("Iron"),Exit+FVector(0,0,21),FVector(199,199,39));
@@ -850,6 +898,7 @@ void AGoblinDenMode::Rehearse(float Delta)
         FAct& A=*State;
         const bool Down=A.Death>=0;
         if(!Down && E.Health<=0) continue;
+        if(!Down && IsExpedition() && FVector::DistSquared2D(E.Position,HeroPosition)>FMath::Square(2200.f)) continue;
         if(Down)
         {
             A.Death+=Delta;
@@ -1894,6 +1943,7 @@ void AGoblinDenMode::UpdateEffects(float Delta)
     {
         FDenLamp& L = Lamps[I];
         if (!IsValid(L.Light) || !IsValid(L.Light->GetOwner())) { Lamps.RemoveAtSwap(I); continue; }
+        if(IsExpedition() && FVector::DistSquared2D(L.Light->GetComponentLocation(),HeroPosition)>FMath::Square(2900.f)) continue;
         L.Light->SetIntensity(L.Power*(.94f+.05f*FMath::Sin(L.Phase+Clock*8.1f)+.023f*FMath::Sin(2*L.Phase+Clock*19.7f)));
     }
     for (int32 I=Motes.Num()-1;I>=0;I--)

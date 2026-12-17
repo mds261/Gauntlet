@@ -15,10 +15,21 @@ class USoundBase; class UStaticMesh; class UMaterialInterface;
 struct FDenTrapCell { FIntPoint Cell; int32 Type; };
 struct FDenLayout
 {
-    uint8 Cells[27 * 16];
+    TArray<uint8> Cells;
     FIntPoint Start, Gate, Boss, Exit, Secret, Cache, Oath, Crossing;
     TArray<FIntPoint> Nests;
     TArray<FDenTrapCell> Traps;
+    int32 Width=27, Height=16;
+    TArray<FIntPoint> Rooms;
+};
+
+enum class EFindKind : uint8 { Gold, Key, Wall, Shrine, Waystone, Cursed, Supplies, Rations };
+struct FDenFind
+{
+    FIntPoint Cell;
+    EFindKind Kind;
+    AActor* Actor=nullptr;
+    bool Taken=false;
 };
 
 struct FDenBody
@@ -41,7 +52,7 @@ struct FDenFoe
     FVector Aim = FVector::ForwardVector;
     float Health = 0, Maximum = 0, Phase = 0, Recovery = 0, BraceTime = 0, HexTime = 0, RushLeft = 0;
     int32 Type = 0, Pattern = 0;
-    bool Alert = false;
+    bool Alert = false, InRush=false;
     float Flinch = 0;
     FVector TollPoint = FVector::ZeroVector;
     TWeakObjectPtr<UStaticMeshComponent> Wings[2];
@@ -51,6 +62,7 @@ struct FDenFoe
 
 struct FDenNest
 {
+    int32 Breed=0;
     AActor* Actor = nullptr;
     UStaticMeshComponent* Heart = nullptr;
     UMaterialInstanceDynamic* Veins = nullptr;
@@ -89,6 +101,7 @@ class UDenRunSave : public USaveGame
 {
     GENERATED_BODY()
 public:
+    UPROPERTY() TArray<int32> Checkpoints;
     UPROPERTY() int32 Stage = 0;
     UPROPERTY() int32 Champion = 0;
     UPROPERTY() int32 Relics = 0;
@@ -113,6 +126,25 @@ public:
     virtual void Tick(float Delta) override;
 
     const FDenLayout* Layout = nullptr;
+    FDenLayout Expedition;
+    TArray<FDenFind> Finds;
+    TArray<int32> Checkpoints{0,0,0};
+    int32 FloorIndex=0, Gold=0, Keys=0, RushWave=0, RushAlive=0;
+    int32 PendingRaid=0;
+    float Arrival=0, RushClock=0, CameraScale=1, ZoomBias=0;
+    bool IsExpedition() const { return Layout==&Expedition; }
+    bool Finale() const { return !IsExpedition() || FloorIndex==4; }
+    void PlanExpedition();
+    void DressExpedition();
+    void ExpeditionTick(float Delta);
+    void CheckGate();
+    void ExpeditionQA();
+    int32 NearbyFind() const;
+    const TCHAR* FindPrompt() const;
+    const TCHAR* FloorTitle() const;
+    void ClaimFind(int32 Index);
+    void Pack(FIntPoint Cell,int32 Count,bool Trial=false);
+    int32 NestGoal() const { return IsExpedition() ? 7+FloorIndex : Nests.Num(); }
     FDenBody Hero;
     FVector HeroPosition = FVector::ZeroVector;
     FVector Facing = FVector(0,-1,0);

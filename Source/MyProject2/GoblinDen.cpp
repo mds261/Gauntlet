@@ -155,6 +155,7 @@ void AGoblinDenMode::Tick(float Delta)
         return;
     }
 #if !UE_BUILD_SHIPPING
+    if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA"))) { ExpeditionQA(); return; }
     // A deterministic art review in the real level. No save data or normal input is touched.
     if (FParse::Param(FCommandLine::Get(), TEXT("RootveinQA")))
     {
@@ -287,6 +288,8 @@ void AGoblinDenMode::Tick(float Delta)
     if (Screen == 1 && !InHall)
     {
         Fight(Delta);
+        if(InHall) return;
+        if(Screen==1 && IsExpedition()) ExpeditionTick(Delta);
         if (Screen == 1) UpdateTraps(Delta);
         if (Screen == 1) UpdateNests(Delta);
         if (Screen == 1) UpdateEnemies(Delta);
@@ -311,6 +314,14 @@ void AGoblinDenMode::LoadStage(int32 Stage, bool InMenu, bool Hall)
     GateActor = SecretActor = ChestActor = DropActor = GearActor = FireGate = nullptr;
     Level = FMath::Clamp(Stage,0,2);
     Layout = &DenLayouts[Level];
+    Finds.Reset(); Gold=Keys=RushWave=RushAlive=PendingRaid=0; RushClock=Arrival=0;
+    FloorIndex=Checkpoints[Level];
+    // Keep the selection diorama and legacy single-room art captures lightweight.
+    if(!Hall && !InMenu && !Reel && !FParse::Param(FCommandLine::Get(),TEXT("RootveinQA")) && !FParse::Param(FCommandLine::Get(),TEXT("DenShot")))
+    {
+        Layout=&Expedition;
+        PlanExpedition();
+    }
     Art.Initialize(1729+Level*91);
     HeroPosition = InMenu ? Center(Layout->Boss) + FVector(0,0,5) : Center(Layout->Start);
     Facing = InMenu ? FVector(-.24,.97,0) : FVector(0,-1,0);
@@ -997,7 +1008,7 @@ void AGoblinDenMode::UpdateCamera(float Delta, bool Snap)
     if (Screen == 0) Focus += FVector(-106,-68,19);
     else
     {
-        Focus += Facing*68;
+        Focus += Facing*(IsExpedition()?182:68);
         for (const FDenFoe& Foe : Foes)
         {
             if (Foe.Type != 3 || Foe.Health <= 0) continue;
@@ -1008,7 +1019,17 @@ void AGoblinDenMode::UpdateCamera(float Delta, bool Snap)
         }
     }
     CameraFocus = Snap ? Focus : FMath::VInterpTo(CameraFocus, Focus, Delta, 5);
-    FVector At = CameraFocus + (Screen == 0 ? FVector(201,524,291) : FVector(0,922,1060));
+    float Target=1;
+    if(IsExpedition())
+    {
+        int Nearby=0;
+        for(const auto& E:Foes) if(E.Health>0 && FVector::DistSquared2D(E.Position,HeroPosition)<FMath::Square(1350.f)) ++Nearby;
+        Target=FMath::Clamp(1.f+ZoomBias+FMath::Min(.22f,Nearby*.014f),.79f,1.46f);
+    }
+    CameraScale=Snap?Target:FMath::FInterpTo(CameraScale,Target,Delta,2.f);
+    View->GetCameraComponent()->SetFieldOfView(IsExpedition()?55.f:47.f);
+    FVector At = CameraFocus + (Screen == 0 ? FVector(201,524,291) :
+        IsExpedition()?FVector(0,1200,1500)*CameraScale:FVector(0,922,1060));
     const float Kick=QuietCamera ? 0.f : FMath::Square(FMath::Min(20.f,Shake))*.11f;
     At+=FVector(Kick*(FMath::Sin(Clock*49)*.73+FMath::Cos(Clock*83)*.27),0,Kick*FMath::Cos(Clock*66)*.64);
     View->SetActorLocationAndRotation(At, (CameraFocus + FVector(0,0,62) - At).Rotation());
@@ -1063,13 +1084,16 @@ void AGoblinDenMode::ReadControls(float Delta)
         if (Confirm || StartClick)
         {
             Relics = 0;
-            Lit=0; LoadStage(0,false,true);
+            Checkpoints.Init(0,3); Lit=0; LoadStage(0,false,true);
             Save();
         }
         else if (FoundSave && (ResumeClick || Press(EKeys::C,EKeys::Gamepad_FaceButton_Left)))
         {
             ClassIndex = FMath::Clamp(Saved->Champion,0,3);
             Relics = Saved->Relics;
+            Checkpoints.Init(0,3);
+            for(int I=0;I<3 && I<Saved->Checkpoints.Num();++I)
+                Checkpoints[I]=FMath::Clamp(Saved->Checkpoints[I],0,4);
             Lit=FMath::Clamp(Saved->Stage,0,2);
             LoadStage(Lit,false,true);
         }
@@ -1129,6 +1153,11 @@ void AGoblinDenMode::ReadControls(float Delta)
         Sound(TEXT("dodge"), HeroPosition,.72f);
     }
 
+    if(IsExpedition())
+    {
+        if(PC->WasInputKeyJustPressed(EKeys::MouseScrollUp)) ZoomBias=FMath::Max(-.21f,ZoomBias-.07f);
+        if(PC->WasInputKeyJustPressed(EKeys::MouseScrollDown)) ZoomBias=FMath::Min(.24f,ZoomBias+.07f);
+    }
     if (InHall && Press(EKeys::R,EKeys::Gamepad_FaceButton_Bottom)) { UsePortal(); return; }
     if (!InHall && Press(EKeys::E,EKeys::Gamepad_LeftShoulder) && Tonics > 0 && Health < MaxHealth-2)
     {
@@ -1277,8 +1306,8 @@ void AGoblinDenMode::ReadControls(float Delta)
 
 bool AGoblinDenMode::IsWalkable(FIntPoint C) const
 {
-    if (C.X<0 || C.Y<0 || C.X>=27 || C.Y>=16) return false;
-    const int32 Value = Layout->Cells[C.Y*27+C.X];
+    if (C.X<0 || C.Y<0 || C.X>=Layout->Width || C.Y>=Layout->Height) return false;
+    const int32 Value = Layout->Cells[C.Y*Layout->Width+C.X];
     return Value == 1 || (Value == 2 && GateOpen) || ((Value == 3 || Value == 4) && SecretOpen);
 }
 
@@ -1313,9 +1342,9 @@ void AGoblinDenMode::RebuildFlow()
     const FIntPoint Here = Tile(HeroPosition);
     if (FlowOrigin == Here) return;
     FlowOrigin = Here;
-    Flow.Init(-1,27*16);
+    Flow.Init(-1,Layout->Cells.Num());
     TArray<FIntPoint> Queue{Here};
-    Flow[Here.Y*27+Here.X] = 0;
+    Flow[Here.Y*Layout->Width+Here.X] = 0;
     const FIntPoint Neighbors[] = {{1,0},{-1,0},{0,1},{0,-1}};
     for (int32 Index=0; Index<Queue.Num(); Index++)
     {
@@ -1323,14 +1352,14 @@ void AGoblinDenMode::RebuildFlow()
         for (FIntPoint Offset : Neighbors)
         {
             const FIntPoint Next = Cell+Offset;
-            if (!IsWalkable(Next) || Flow[Next.Y*27+Next.X]>=0) continue;
-            Flow[Next.Y*27+Next.X] = Flow[Cell.Y*27+Cell.X]+1;
+            if (!IsWalkable(Next) || Flow[Next.Y*Layout->Width+Next.X]>=0) continue;
+            Flow[Next.Y*Layout->Width+Next.X] = Flow[Cell.Y*Layout->Width+Cell.X]+1;
             Queue.Add(Next);
         }
     }
-    for (int32 Y=-2;Y<=2;Y++)
-        for (int32 X=-2;X<=2;X++)
-            if (FMath::Abs(X)+FMath::Abs(Y)<=3 && IsWalkable(Here+FIntPoint(X,Y)))
+    for (int32 Y=-4;Y<=4;Y++)
+        for (int32 X=-5;X<=5;X++)
+            if (FMath::Abs(X)+FMath::Abs(Y)<=6 && IsWalkable(Here+FIntPoint(X,Y)))
                 Explored.Add(Here+FIntPoint(X,Y));
 }
 
@@ -1342,14 +1371,14 @@ FVector AGoblinDenMode::DesiredRoute(FVector From) const
     for (float P=.2f; P<1; P+=.2f)
         if (!CanStand(FMath::Lerp(From,HeroPosition,P),44)) { Straight = false; break; }
     if (Straight || Flow.IsEmpty() || !IsWalkable(C)) return Aim;
-    int32 Best = Flow[C.Y*27+C.X];
+    int32 Best = Flow[C.Y*Layout->Width+C.X];
     FIntPoint Choice = C;
     const FIntPoint Neighbors[] = {{1,0},{-1,0},{0,1},{0,-1}};
     for (FIntPoint N : Neighbors)
     {
         const FIntPoint P = C+N;
         if (!IsWalkable(P)) continue;
-        const int32 Value = Flow[P.Y*27+P.X];
+        const int32 Value = Flow[P.Y*Layout->Width+P.X];
         if (Value>=0 && (Best<0 || Value<Best)) { Best = Value; Choice = P; }
     }
     return Direction(From,Center(Choice));
@@ -1617,6 +1646,14 @@ void AGoblinDenMode::Fight(float Delta)
     }
     if (BossDefeated && Distance(HeroPosition,Center(Layout->Exit)) < 113)
     {
+        if(!Finale())
+        {
+            Checkpoints[Level]=FloorIndex+1;
+            Sound(TEXT("stairs"),HeroPosition);
+            LoadStage(Level,false); Save();
+            SendNotice(FString(TEXT("Checkpoint   /   "))+FloorTitle());
+            return;
+        }
         if (!HasSeal(Level)) { SendNotice(TEXT("Collect the guardian artifact first"),1.5f); return; }
         Sound(TEXT("stairs"),HeroPosition);
         LoadStage(Lit,false,true); Save();
@@ -1732,7 +1769,7 @@ void AGoblinDenMode::AddEnemy(int32 Type, FVector Position)
     FDenFoe& Foe = Foes.AddDefaulted_GetRef();
     Foe.Body = Body(Type == 4 ? TEXT("Ironjaw") : Models[Model],Position,Size,Type == 3 ? TEXT("Blood") : TEXT("Iron"));
     Foe.Position = Foe.Origin = Position;
-    Foe.Type = Type; Foe.Health = Foe.Maximum = HP;
+    Foe.Type = Type; Foe.Health = Foe.Maximum = IsExpedition() && Type==0 ? 24+Level*4 : HP;
     Performers.FindOrAdd(Foe.Body.Actor).Offset=Foes.Num()*2.39996f;
     SetMotion(Foe.Body,0);
 }
@@ -1752,7 +1789,8 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
         Foe.BraceTime = FMath::Max(0.f,Foe.BraceTime-Delta);
         if (Boss && !GateOpen) continue;
         if (Boss && !Foe.Alert && Dist<925) { SendNotice(Level==0 ? TEXT("Rootvein Broodmother") : Level==1 ? TEXT("Bramble Crown") : TEXT("The Last Ember")); Sound(TEXT("boss"),Foe.Position); }
-        if (Dist < (Boss ? 925 : 980)) Foe.Alert = true;
+        if(IsExpedition() && !Boss && !Foe.Alert && Dist>1900) continue;
+        if (Dist < (Boss ? 925 : IsExpedition()?1530:980)) Foe.Alert = true;
         Foe.Flinch=FMath::Max(0.f,Foe.Flinch-Delta);
         if(Foe.Type==5)
         {
@@ -1918,7 +1956,7 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
                     if ((Distance(Former,HeroPosition) < Range+55 || Distance(Foe.Position,HeroPosition)<166) &&
                         FVector::DotProduct(Foe.Aim,Behind) > (Heavy ? .24f : .38f) &&
                         OpenFraction(Former,HeroPosition)>=1.f)
-                        Hurt(Boss ? 34+Level*6.f : Heavy ? 27 : 16,Former);
+                        Hurt(Boss ? 34+Level*6.f : Heavy ? 27 : IsExpedition()?9:16,Former);
                 }
                 Sound(TEXT("hit"),Foe.Position,Boss ? .85f : .4f);
                 Foe.Recovery = Boss ? (Foe.Health<Foe.Maximum*.45f ? .70f : 1.16f) : Heavy ? .95f : .62f;
@@ -1967,6 +2005,18 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
                 const float Side=FMath::Sin(Foe.Origin.X+Foe.Origin.Y)>0 ? 1.f : -1.f;
                 const FVector Flank=Turn(Aim,Side*FMath::Min(47.f,(Dist-255)*.21f));
                 if(CanStand(Foe.Position+Flank*95,44)) Route=Flank;
+            }
+            if(IsExpedition() && !Boss)
+            {
+                FVector Push=FVector::ZeroVector;
+                for(const auto& Other:Foes)
+                {
+                    if(&Other==&Foe || Other.Health<=0) continue;
+                    const FVector D=Foe.Position-Other.Position;
+                    const double Gap=D.Size2D();
+                    if(Gap<112 && Gap>0) Push+=D*((112-Gap)/(Gap*80));
+                }
+                Route=(Route+Push).GetSafeNormal2D();
             }
             const float Speed = Boss ? 310+Level*16 : Heavy ? 198 : Spitter ? 245 : 370;
             Foe.Aim = Route;
@@ -2029,6 +2079,8 @@ void AGoblinDenMode::DamageEnemy(FDenFoe& Foe,float Amount,bool Heavy,bool Hex)
         }
         return;
     }
+    if(Foe.InRush) --RushAlive;
+    if(IsExpedition()) ++Gold;
     ++Fallen;
     Shake = FMath::Min(20.f, Shake + (Foe.Type == 3 ? 12.f : 8.f));
     HitStop = FMath::Max(HitStop, Foe.Type == 3 ? .14f : .1f);
@@ -2063,11 +2115,7 @@ void AGoblinDenMode::DamageNest(FDenNest& Nest,float Amount,bool Heavy)
     Burst(Nest.Center+FVector(0,0,80),TEXT("Blood"),17,420);
     Burst(Nest.Center+FVector(0,0,65),TEXT("Dust"),13,340);
     Fury = FMath::Min(100.f,Fury+20);
-    for (const FDenNest& Other : Nests) if (Other.Health>0) return;
-    GateOpen = true; FlowOrigin = FIntPoint(-1,-1);
-    if (GateActor) GateActor->Destroy();
-    Sound(TEXT("stairs"),HeroPosition,.65f);
-    SendNotice(TEXT("The guardian's portcullis is open"));
+    CheckGate();
 }
 
 void AGoblinDenMode::UpdateChargeMark(FDenFoe& Foe)
@@ -2315,8 +2363,10 @@ void AGoblinDenMode::UsePortal()
     }
     if(I<=Lit)
     {
+        if(HasSeal(I) && Checkpoints[I]==4) Checkpoints[I]=0;
         Sound(TEXT("stairs"),HeroPosition);
         LoadStage(I,false);
+        SendNotice(TEXT("Find both keys   /   TAB for the atlas"),4);
         return;
     }
     if(I!=Lit+1 || !HasSeal(Lit))
@@ -2338,6 +2388,8 @@ void AGoblinDenMode::UsePortal()
 
 void AGoblinDenMode::Interact()
 {
+    const int Find=NearbyFind();
+    if(Find!=INDEX_NONE) { ClaimFind(Find); return; }
     if (!SecretOpen && Distance(HeroPosition,Center(Layout->Secret))<385)
     {
         SecretOpen = true; FlowOrigin = FIntPoint(-1,-1);
@@ -2379,8 +2431,10 @@ void AGoblinDenMode::CollectRelic(int32 Slot)
 
 void AGoblinDenMode::Save(bool Complete)
 {
+    if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA"))) return;
     if (!Saved) Saved = Cast<UDenRunSave>(UGameplayStatics::CreateSaveGameObject(UDenRunSave::StaticClass()));
     // Stage stores the highest awakened gate, including while revisiting a dungeon.
+    Saved->Checkpoints=Checkpoints;
     Saved->Stage = Lit;
     Saved->Champion = ClassIndex;
     Saved->Relics = Relics;
@@ -2392,6 +2446,21 @@ void AGoblinDenMode::SendNotice(const FString& Text,float Seconds) { Notice = Te
 
 FString AGoblinDenMode::Objective() const
 {
+    if(IsExpedition())
+    {
+        if(!GateOpen)
+        {
+            int Broken=0;
+            for(const auto& N:Nests) if(N.Health<=0) ++Broken;
+            return FString::Printf(TEXT("Nests %d/%d    Keys %d/2    Gold %d"),FMath::Min(Broken,NestGoal()),NestGoal(),Keys,Gold);
+        }
+        if(!Finale())
+        {
+            if(BossDefeated) return TEXT("Descend through the east gate");
+            if(!RushWave) return TEXT("Enter the eastern vault");
+            return FString::Printf(TEXT("Wave %d/3    Guards %d"),RushWave,RushAlive+PendingRaid);
+        }
+    }
     if (BossDefeated) return !HasSeal(Level) ? FString(TEXT("Collect the "))+Artifact(Level) : FString(TEXT("Return through the fire gate"));
     if (GateOpen) return TEXT("Slay the guardian");
     int32 Count = 0;
