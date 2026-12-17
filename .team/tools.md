@@ -32,5 +32,14 @@ Build the editor module with .\BuildDen.cmd from the project root with the edito
    - For surfaces, lighting and scans, look up Poly Haven, ambientCG or Smithsonian.
    - For characters, rigging and animation, look up Quaternius, KayKit, Gobkit or Mixamo.
    - For props, dungeon kits and Blender assets, look up Fab, Sketchfab, Kenney, Poly Pizza, Polyfork or the Blender section.
-3. Treat catalog license notes, APIs and availability as leads. Verify the exact item and current terms for modification, commercial game use and source redistribution before importing or committing third-party files. Record the source URL, creator, license, modifications and destination in `Documentation/AssetManifest`. Update `GoblinDen-Credits.md` with attribution and retain required notices. The listed external services are separate from the installed project tools.
+3. Treat catalog license notes, APIs and availability as leads. Verify the exact item and current terms for modification, commercial game use and source redistribution before importing or committing third-party files. Record the source URL, creator, license, modifications and destination in `Documentation/AssetManifest`. Update `GoblinDen-Credits.md` with attribution and retain required notices. See the installed integrations below for this PC.
 4. Match the realm's art direction and the existing Blender export pipeline. Check scale, pivots, materials, geometry cost and any rig or animation compatibility. Test changed assets at gameplay distance in Unreal. Confirm the asset index refreshed after import and include reusable paths and QA results in the handoff.
+
+## Installed asset integrations on this PC
+
+- In Codex and Claude Code, use Gobkit `search_models` for rigged GLBs and Polyfork `search_assets` with `free=true` for props. Start with a short public query and a limit of 2 to 5. These are remote services. Keep project files, secrets and private names local. Use search and inspection for discovery. Do not purchase or submit content without explicit permission.
+- Both HTTPS MCP servers are registered in the local Codex user profile and Claude Code's local settings for this project. Check with `codex mcp get gobkit`, `codex mcp get polyfork` and `claude mcp list` in the project. Open a fresh session if missing.
+- For live Blender use the shared Goblin Den Blender launcher. Blender MCP can search Poly Haven (`search_assets`, source `polyhaven`). Poly Haven Assets 1.2.4, Blendkit 3.21.12, Blender MCP and the Unreal exporter are enabled in Blender 4.5.10. Blendkit uses a separate add-on, not the Poly Haven search tool.
+- For a short Blendkit model search with Blender closed, use the following PowerShell command from the project root after setting $b above. Run only as a dedicated process. The helper exits that process, returns up to five free matches from the first page and imports nothing. Check the asset page and license before use.
+
+    & "$b\blender-4.5.10-windows-x64\blender.exe" --python-exit-code 1 --python "$PWD\Tools\Blender\search_blendkit.py" -- "wooden barrel" | Select-String 'BLENDKIT_RESULTS|BLENDKIT_ERROR'
