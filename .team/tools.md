@@ -22,3 +22,5 @@ Use goblin_status for recent handoffs, goblin_guides for skill paths and goblin_
     & "C:\Program Files\Epic Games\UE_5.5\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\MyProject2.uproject" -run=pythonscript "-script=$t\registry.py" -unattended -nop4 -nosplash -nullrhi -nosound -stdout *> "$t\registry-run.log"
 
 Check the exit code and Saved/GoblinAssets.json timestamp. The index is on disk, not live editor state. If MCP is unavailable, use team.cmd status and .team/skills.tsv directly.
+
+Build the editor module with .\BuildDen.cmd from the project root with the editor closed. This selects the private UE 5.5 AutoSDK. Tools\Build\RestoreSDK.ps1 reconstructs it from matching local MSVC components.
