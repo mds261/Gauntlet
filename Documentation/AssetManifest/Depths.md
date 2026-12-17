@@ -24,6 +24,10 @@ Rootvein Grotto (depth 1) keeps Codex's kit. Depths 2 and 3 now have their own s
 | CETree | Burnt orchard tree: flared roots, ember hollow, shrivelled fruit (replaces RootSpur) |
 | CEPierCollar | Basalt kiln collar with glowing vents around the piers |
 
+## Lighting
+
+In dungeon play, LightScene() gives Cinder Orchard a lower, redder key light through smoke: denser grey-brown height fog with weaker directional inscattering, plus volumetric fog so the braziers and ember cracks glow in the haze. The hall, the menu and the other depths are unchanged. Comparison sheet: `Documentation/VisualQA/CinderLighting_before_after.png`.
+
 ## Pipeline
 
 - Blender: `Tools/Blender/depth_kits.py -- ArtSource/Depths`. It also writes `qa_sheet.png` and `DepthKits.blend`.

@@ -225,19 +225,31 @@ void AGoblinDenMode::LightScene(bool InMenu)
     };
     // Candle key from the upper left, cool fill opposite, warm rim behind the figure.
     const bool Grotto = Level==0 && !InHall && !InMenu;
-    Direct(TEXT("LGT_Key"), Grotto ? 3.25f : 4.4f, Grotto ? FLinearColor(.95f,.79f,.62f) : FLinearColor(1.f, .58f, .28f), FRotator(-50, 38, 0), true);
-    Direct(TEXT("LGT_Fill"), 1.15f, ColdColor[Level] * 1.8f, FRotator(-28, -142, 0), false);
-    Direct(TEXT("LGT_Rim"), Grotto ? 1.68f : 2.6f, FLinearColor(1.f, .74f, .42f), FRotator(-14, 168, 0), false);
+    // Cinder Orchard: a low, blood-orange sun through kiln smoke, embers glowing in volumetric haze.
+    const bool Cinder = Level==2 && !InHall && !InMenu;
+    Direct(TEXT("LGT_Key"), Grotto ? 3.25f : Cinder ? 2.5f : 4.4f,
+        Grotto ? FLinearColor(.95f,.79f,.62f) : Cinder ? FLinearColor(1.f,.52f,.3f) : FLinearColor(1.f, .58f, .28f),
+        Cinder ? FRotator(-31, 52, 0) : FRotator(-50, 38, 0), true);
+    Direct(TEXT("LGT_Fill"), Cinder ? .8f : 1.15f, ColdColor[Level] * 1.8f, FRotator(-28, -142, 0), false);
+    Direct(TEXT("LGT_Rim"), Grotto ? 1.68f : Cinder ? 3.1f : 2.6f, Cinder ? FLinearColor(1.f,.3f,.08f) : FLinearColor(1.f, .74f, .42f), FRotator(-14, 168, 0), false);
     AExponentialHeightFog* Fog = GetWorld()->SpawnActor<AExponentialHeightFog>();
     StageActors.Add(Fog);
     UExponentialHeightFogComponent* Haze = Fog->GetComponent();
-    Haze->SetFogDensity(.018f);
-    Haze->SetFogHeightFalloff(.22f);
-    Haze->SetFogInscatteringColor(FLinearColor(.16f, .075f, .038f));
-    Haze->SetDirectionalInscatteringColor(FLinearColor(.95f, .48f, .18f));
-    Haze->SetDirectionalInscatteringExponent(10.f);
+    Haze->SetFogDensity(Cinder ? .05f : .018f);
+    Haze->SetFogHeightFalloff(Cinder ? .16f : .22f);
+    Haze->SetFogInscatteringColor(Cinder ? FLinearColor(.05f, .036f, .03f) : FLinearColor(.16f, .075f, .038f));
+    Haze->SetDirectionalInscatteringColor(Cinder ? FLinearColor(.5f, .16f, .04f) : FLinearColor(.95f, .48f, .18f));
+    Haze->SetDirectionalInscatteringExponent(Cinder ? 5.f : 10.f);
     Haze->SetDirectionalInscatteringStartDistance(240.f);
-    Haze->SetStartDistance(720.f);
+    Haze->SetStartDistance(Cinder ? 380.f : 720.f);
+    if (Cinder)
+    {
+        Haze->SetVolumetricFog(true);
+        Haze->SetVolumetricFogScatteringDistribution(.55f);
+        Haze->SetVolumetricFogAlbedo(FColor(140, 138, 136));
+        Haze->SetVolumetricFogExtinctionScale(1.f);
+        Haze->SetVolumetricFogDistance(5200.f);
+    }
 }
 
 void AGoblinDenMode::MakeHall()
