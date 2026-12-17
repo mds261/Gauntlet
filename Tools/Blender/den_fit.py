@@ -1,4 +1,4 @@
-﻿"""Goblin Den fitting workshop (Blender 4.5).
+"""Goblin Den fitting workshop (Blender 4.5).
 
 Gear is modelled in world space against a champion's rest pose (glb, scaled to cm), conformed to
 per-bone surface regions by raycasts, then exported in its attach frame: cm, +X front, Z up, actor
@@ -212,12 +212,13 @@ def export(objs, out, name):
 def finish(A, out, sharp=50):
     obj = build(A, sharp); export([obj], out, A.name); obj.matrix_world = A.frame.matrix(); return obj
 
-def cape(name, out, ratio, collar, length, wtop, wbot, matf, tears, bvh, seed=3, cols=57, rows=34, depth=1.0):
+def cape(name, out, ratio, collar, length, wtop, wbot, matf, tears, bvh, seed=3, cols=57, rows=34, depth=1.0, hem=None):
     """Skinned cape in actor units hung at actor (-0.9, 0, collar). length(u) per column, u=-1 right .. +1 left."""
     rng = np.random.default_rng(seed); us = np.linspace(-1, 1, cols)
     walk = np.convolve(np.cumsum(rng.normal(0, .012, cols)), np.ones(5) / 5, 'same'); walk -= walk.mean(); tear = .03 + np.abs(walk)
     for dep, wid in tears:
         u0 = rng.uniform(-.92, .92); tear += dep * np.clip(1 - np.abs(us - u0) / wid, 0, None)
+    if hem: tear += np.array([hem(u) for u in us])
     off = Vector((-.9, 0, collar)); world = Frame(Vector((0, 0, 0)), 1 / ratio)
     Lmax = max(length(u) for u in us)
     def drape(t, u):
@@ -290,3 +291,123 @@ def save_source(out, name):
         if img.packed_file or img.name == 'qa': bpy.data.images.remove(img)
     bpy.data.orphans_purge(do_recursive=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(Path(out) / (name + '.blend')), compress=True)
+
+
+# ---------------------------------------------------------------- kit helpers shared by champion scripts
+def core_region():
+    """Body without arms and hands: torso casts that must not hit the A-posed arms."""
+    skip = ('arm', 'hand', 'thumb', 'index', 'middle', 'ring', 'pinky')
+    return region(*[b.name for b in S['arm'].data.bones if not any(k in b.name.lower() for k in skip)])
+
+def chain(*bvhs): S['chain'] = bvhs
+
+def pt(bvh, O, Ax, h, th, off, ref=FWD, inside=False, sym=False):
+    """Surface point with fallbacks: the given region, then S['chain'], then the first wall out from the axis."""
+    for b in (bvh,) + tuple(S.get('chain', ())):
+        try:
+            G, D = cyl(b, O, Ax, [h], [th], off, ref, inside, sym); return G[0][0], D[0][0]
+        except RuntimeError: pass
+    G, D = cyl(region(), O, Ax, [h], [th], off, ref, True, sym); return G[0][0], D[0][0]
+
+def panel(A, bvh, O, Ax, ths, lo, hi, off, thick, mat, rows=10, ref=FWD, sym=False, seam=None, inside=False):
+    """Conformed panel between lo(th) and hi(th) along the axis; scalloped lo/hi give leaf-cut or torn edges."""
+    G, Dd = [], []
+    for s in np.linspace(0, 1, rows):
+        r, d = zip(*[pt(bvh, O, Ax, lo(th) + s * (hi(th) - lo(th)), th, off, ref, inside, sym) for th in ths]); G.append(list(r)); Dd.append(list(d))
+    band(A, G, Dd, thick, lambda i, j: mat)
+    if seam:
+        for k in (0, -1): stitches(A, [p + d * thick for p, d in zip(G[k], Dd[k])], Dd[k], seam)
+    return G, Dd
+
+def ring_band(A, bvh, O, Ax, zc, height, off, thick, mat, n=48, ref=FWD, sym=False):
+    """Closed band (belt, collar, circlet) centred on zc(th)."""
+    ths = [tau * k / n for k in range(n)]; G, Dd = [], []
+    for s in np.linspace(0, 1, 4):
+        r, d = zip(*[pt(bvh, O, Ax, zc(th) - height / 2 + height * s, th, off, ref, sym=sym) for th in ths]); G.append(list(r)); Dd.append(list(d))
+    band(A, G, Dd, thick, lambda i, j: mat, closed=True); return G, Dd
+
+def rrect(w, h, r, n=4):
+    out = []
+    for cx, cy, a0 in ((w / 2 - r, h / 2 - r, 0), (-w / 2 + r, h / 2 - r, pi / 2), (-w / 2 + r, -h / 2 + r, pi), (w / 2 - r, -h / 2 + r, 1.5 * pi)):
+        out += [(cx + r * cos(a0 + a), cy + r * sin(a0 + a)) for a in np.linspace(0, pi / 2, n)]
+    return out
+
+def loop_frame(A, c, e1, e2, w, h, mat, r=.2):
+    pts = [c + e1 * x + e2 * y for x, y in rrect(w, h, min(w, h) * .2, 3)]
+    sweep(A, pts + pts[:1], ring(r, 6), mat, up=e1.cross(e2))
+
+def front(bvh, x, y0, z, off):
+    """Point on the front surface at (x, z), cast along -Y, with its outward normal."""
+    o = Vector((x, y0, z)); r = None
+    for b in (bvh,) + tuple(S.get('chain', ())):
+        r = cast(b, o, FWD)
+        if r is not None: break
+    if r is None: r = cast(region(), o, FWD, True) or 12.0
+    p = o + FWD * r; n = region().find_nearest(p)[1] or FWD
+    if n.dot(FWD) < 0: n = -n
+    return p + n * off, n
+
+def strap(A, path, width, thick, mat, seam=None):
+    """Flat strap along [(point, normal)] (a baldric or quiver belt)."""
+    rows = []
+    for i, (p, n) in enumerate(path):
+        t = (path[min(i + 1, len(path) - 1)][0] - path[max(i - 1, 0)][0]).normalized(); sd = n.cross(t).normalized()
+        rows.append([p - sd * width / 2, p - sd * width / 2 + n * thick, p + sd * width / 2 + n * thick, p + sd * width / 2])
+    loft(A, rows, mat)
+    if seam: stitches(A, [r[1] + (r[2] - r[1]) * .1 for r in rows], [n for p, n in path], seam)
+    return rows
+
+def leaf(A, base, tip, normal, width, mat, thick=.18, vein=None):
+    """Leaf or feather blade from base to tip, lying on normal; optional raised vein."""
+    base, tip, normal = Vector(base), Vector(tip), Vector(normal).normalized()
+    ax = tip - base; L = ax.length; ax.normalize(); sd = normal.cross(ax).normalized()
+    pts = [(L * t, width / 2 * sin(pi * t ** .8) ** .9) for t in np.linspace(0, 1, 9)]
+    poly = [(x, y) for x, y in pts] + [(x, -y) for x, y in reversed(pts[1:-1])]
+    plate(A, poly, base, ax, sd, normal, thick, mat)
+    if vein: sweep(A, [base + normal * thick, tip + normal * thick * .6], ring(.08, 4), vein, up=normal)
+
+def charms(A, top, out, mats, count=3, kind='bone'):
+    cord, charm = mats
+    for k in range(count):
+        s = top + LEFT * (k - (count - 1) / 2) * .9; e = s - UP * (3.5 + 1.6 * k) + out * .5
+        sweep(A, [s, s.lerp(e, .5) + out * .2, e], ring(.1, 4), cord)
+        if kind == 'bone': capsule(A, e, e - UP * (2.0 + .4 * k) + out * .2, .45, charm)
+        else: leaf(A, e, e - UP * (4.5 + .6 * k) + out * .4, out, 1.3, charm, vein=cord)
+
+def spaulder(A, bvh, C, layers, stud, ridge=None, scallop=0.0, lobes=6):
+    """Mirror-symmetric layered dome over a shoulder centre C. layers: (el0, el1, off, mat); scallop cuts leaf lobes in each lower edge."""
+    azs = [tau * k / 40 for k in range(40)]
+    def dome(el, az):
+        d = FWD * cos(el) * cos(az) + LEFT * cos(el) * sin(az) + UP * sin(el); m = Vector((-d.x, d.y, d.z))
+        rs = [x for x in (cast(bvh, C, d), cast(bvh, C, m)) if x is not None]
+        return C + d * (max(rs) if rs else 9.0), d
+    for e0, e1, off, mat in layers:
+        G, Dd = [], []
+        for s in np.linspace(0, 1, 6):
+            row, drow = [], []
+            for az in azs:
+                el = radians(e0 - scallop * abs(sin(lobes * az / 2)) * (1 - s)) + s * radians(e1 - e0)
+                p, d = dome(el, az); row.append(p + d * off); drow.append(d)
+            G.append(row); Dd.append(drow)
+        band(A, G, Dd, .4, lambda i, j: mat, closed=True)
+        for j in range(0, 40, 5): ball(A, G[1][j] + Dd[1][j] * .55, .3, stud)
+    if ridge:
+        pts = [dome(radians(e), az) for e, az in [(55, 0), (72, 0), (88, 0), (88, pi), (72, pi), (55, pi)]]
+        pts = [p + d * (layers[0][2] + .9) for p, d in pts]
+        sweep(A, pts, ring(.5, 6), ridge, up=LEFT)
+
+def thorns(A, pts, normals, mat, every=3, length=1.6, r=.32):
+    for k in range(0, len(pts), every):
+        p, n = Vector(pts[k]), Vector(normals[k]).normalized()
+        tip = p + (n + Vector((random.uniform(-.4, .4), random.uniform(-.4, .4), random.uniform(0, .5)))).normalized() * length
+        sweep(A, [p, p.lerp(tip, .5), tip], ring(r, 5), mat, up=Vector((.2, .3, .93)), scales=[1, .55, .08])
+
+def limb(name):
+    """Cast axis through the cross-section centroids of a limb (bones can sit near the skin), starting level with the bone head."""
+    h, t = bone(name), bone(name, True); ax = t - h; L = ax.length; ax = ax / L
+    pts = [c for c, d in zip(S['co'], S['dom']) if d == name]
+    def cen(a, b):
+        sel = [p for p in pts if a <= (p - h).dot(ax) / L <= b]
+        return sum(sel, Vector()) / len(sel) if sel else h + ax * L * (a + b) / 2
+    c0, c1 = cen(.15, .35), cen(.65, .85)
+    A = (c1 - c0).normalized(); return c0 - A * (c0 - h).dot(ax), A
