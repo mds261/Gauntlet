@@ -129,6 +129,8 @@ void AGoblinDenMode::PlanAbbey()
     Prop(6,27,TEXT("PStatue"),0,1.f,true); Prop(6,33,TEXT("PStatue"),0,1.f,true);
     Prop(11,27,TEXT("PCart"),32,1.1f,true); Prop(12,34,TEXT("PStones"),0,1.2f,true);
     Prop(9,26,TEXT("PBanner"),90,1.f,false); Prop(9,34,TEXT("PBanner"),-90,1.f,false);
+    Prop(5,28,TEXT("PHLantern"),20,1.f,false,true); Prop(12,32,TEXT("PHLantern"),-15,1.f,false,true);
+    Prop(13,27,TEXT("PHBucket"),0,1.f,false);
     // Courtyard
     Prop(26,27,TEXT("PFountain"),22.5f,1.f,true);
     Prop(24,37,TEXT("PCampfire"),0,1.f,false,true); Prop(29,36,TEXT("PTent"),200,.9f,true);
@@ -139,14 +141,19 @@ void AGoblinDenMode::PlanAbbey()
     Prop(6,9,TEXT("PCrate"),0,1.1f,true); Prop(17,9,TEXT("PBarrel"),40,1.1f,true);
     Prop(11,11,TEXT("PPew"),90,.9f,false);
     Prop(16,12,TEXT("PBrazier"),0,1.3f,true,true);
+    Prop(13,4,TEXT("PHCabinet"),0,1.f,true); Prop(5,13,TEXT("PHCabinet"),-90,1.f,true);
+    Prop(7,10,TEXT("PHBucket"),30,1.f,false);
     // Camp
     Prop(35,7,TEXT("PTent"),160,1.f,true); Prop(41,5,TEXT("PTent"),190,1.f,true); Prop(47,7,TEXT("PTent"),230,.95f,true); Prop(44,14,TEXT("PTent"),20,.9f,true);
     Prop(39,10,TEXT("PCampfire"),0,1.f,false,true); Prop(37,13,TEXT("PCampfire"),40,.9f,false,true);
     Prop(50,5,TEXT("PCage"),-90,1.f,true); Prop(33,14,TEXT("PCage"),15,1.f,true); Prop(50,14,TEXT("PCage"),-80,.9f,true);
-    Prop(38,14,TEXT("PGold"),0,.55f,false); Prop(31,11,TEXT("PCrate"),-10,1.2f,true);
+    Prop(38,14,TEXT("PGold"),0,.55f,false); Prop(31,11,TEXT("PHCrate"),-10,1.f,true);
+    Prop(34,12,TEXT("PHCrate"),75,1.f,true); Prop(48,9,TEXT("PHCrate"),15,1.f,true); Prop(40,11,TEXT("PHBucket"),0,1.f,false);
+    Prop(43,7,TEXT("PHLantern"),0,1.f,false,true);
     // Catacombs: tomb rows, a fall in the north-west corner
     for(int X:{9,12,15,18}) for(int Y:{48,53}) Prop(X,Y,TEXT("PSarcophagus"),0,1.05f,true);
     Prop(5,45,TEXT("PFall"),0,1.f,true);
+    for(const FIntPoint C:{FIntPoint(10,48),FIntPoint(16,53),FIntPoint(13,49)}) Prop(C.X,C.Y,TEXT("PHCandle"),Luck.FRandRange(0,360),1.f,false);
     // Chasm: broken columns on the island corners, a warden on each ledge
     for(int X:{44,49}) for(int Y:{26,34}) Prop(X,Y,TEXT("PColumn"),Luck.FRandRange(0,360),1.3f,true);
     Prop(35,23,TEXT("PStatue"),-45,1.f,true); Prop(57,35,TEXT("PStatue"),135,1.f,true);
@@ -154,7 +161,9 @@ void AGoblinDenMode::PlanAbbey()
     Prop(28,56,TEXT("PStatue"),45,1.f,true); Prop(38,56,TEXT("PStatue"),135,1.f,true); Prop(28,45,TEXT("PStatue"),-45,1.f,true);
     for(int X:{41,48}) for(int Y:{49,55}) { D.Props.Add({{X,Y},TEXT("PStatue"),X<44?(Y<52?-45.f:45.f):(Y<52?-135.f:135.f),.95f,true,false}); D.Cells[Idx(X,Y)]=8; D.Solids.Add({X,Y}); }
     Prop(34,48,TEXT("PGold"),0,.5f,false); Prop(45,46,TEXT("PUrn"),0,1.f,false);
+    Prop(33,45,TEXT("PHCabinet"),180,1.f,true); Prop(30,52,TEXT("PHCrate"),90,1.f,true);
     // Cathedral: aisle pews, broken altar in the north apse
     for(int X=62;X<=74;X+=3) for(int Y:{21,39}) if(Y==39 || X<67) Prop(X,Y,TEXT("PPew"),90,1.f,true);
     Prop(69,22,TEXT("PAltar"),0,1.f,false,true);
+    for(const FIntPoint C:{FIntPoint(67,22),FIntPoint(71,22),FIntPoint(68,23),FIntPoint(70,23)}) Prop(C.X,C.Y,TEXT("PHCandle"),0,1.f,false);
 }

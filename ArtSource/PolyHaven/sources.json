@@ -1,0 +1,57 @@
+[
+ {
+  "id": "wooden_crate_01",
+  "name": "Wooden Crate 01",
+  "url": "https://polyhaven.com/a/wooden_crate_01",
+  "authors": [
+   "James Ray Cock"
+  ],
+  "license": "CC0",
+  "tris": 6576,
+  "format": "glTF 1k"
+ },
+ {
+  "id": "wooden_bucket_01",
+  "name": "Wooden Bucket 01",
+  "url": "https://polyhaven.com/a/wooden_bucket_01",
+  "authors": [
+   "James Ray Cock"
+  ],
+  "license": "CC0",
+  "tris": 5116,
+  "format": "glTF 1k"
+ },
+ {
+  "id": "wooden_candlestick",
+  "name": "Wooden Candlestick",
+  "url": "https://polyhaven.com/a/wooden_candlestick",
+  "authors": [
+   "Josh Dean"
+  ],
+  "license": "CC0",
+  "tris": 3328,
+  "format": "glTF 1k"
+ },
+ {
+  "id": "wooden_lantern_01",
+  "name": "Wooden Lantern 01",
+  "url": "https://polyhaven.com/a/wooden_lantern_01",
+  "authors": [
+   "James Ray Cock"
+  ],
+  "license": "CC0",
+  "tris": 8321,
+  "format": "glTF 1k"
+ },
+ {
+  "id": "GothicCabinet_01",
+  "name": "Gothic Cabinet 01",
+  "url": "https://polyhaven.com/a/GothicCabinet_01",
+  "authors": [
+   "Kirill Sannikov"
+  ],
+  "license": "CC0",
+  "tris": 12170,
+  "format": "glTF 1k"
+ }
+]

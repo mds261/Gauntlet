@@ -49,6 +49,12 @@ namespace
     float Fit(const FString& Shape)
     {
         if(Shape==TEXT("PColumn")) return 1.4f;
+        // Poly Haven props arrive at real-world size; the den is built a little larger than life.
+        if(Shape==TEXT("PHCrate")) return 1.7f;
+        if(Shape==TEXT("PHBucket")) return 1.9f;
+        if(Shape==TEXT("PHCandle")) return 3.2f;
+        if(Shape==TEXT("PHLantern")) return 2.2f;
+        if(Shape==TEXT("PHCabinet")) return 1.05f;
         if(Shape==TEXT("PBrazier")) return 1.5f;
         if(Shape==TEXT("PSarcophagus")) return 1.15f;
         if(Shape==TEXT("PCrate")) return 1.5f;
@@ -176,7 +182,7 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
     {
         const FName Shape=Pick(*Prop.Shape.ToString(),TEXT("CathedralPier"));
         const FVector At=Center(Prop.Cell);
-        Put(Parent,Shape,NAME_None,At+FVector(0,0,1),FVector(100*Prop.Scale),FRotator(0,Prop.Yaw,0),Prop.Solid);
+        Put(Parent,Shape,NAME_None,At+FVector(0,0,1),FVector(100*Prop.Scale*(Shape.ToString().StartsWith(TEXT("PH"))?Fit(Shape.ToString()):1.f)),FRotator(0,Prop.Yaw,0),Prop.Solid);
         if(Prop.Lit && Burning<8) { Lamp(Parent,At+FVector(0,0,Prop.Shape==TEXT("PAltar")?190.f:130.f),Prop.Shape==TEXT("PAltar")?FLinearColor(1,.08,.05):M.Lamp,2600,600,false); ++Burning; }
     }
     for(const FIntPoint& S:Layout->Solids)
@@ -214,13 +220,13 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
                     {TEXT("PBanner"),TEXT("PUrn"),TEXT("PBones")},          // corridors
                     {TEXT("PBanner"),TEXT("PColumn"),TEXT("PStones")},      // entrance
                     {TEXT("PColumn"),TEXT("PUrn"),TEXT("PStones")},         // courtyard
-                    {TEXT("PRack"),TEXT("PArmour"),TEXT("PBarrel")},        // barracks
-                    {TEXT("PUrn"),TEXT("PBones"),TEXT("PSarcophagus")},     // catacombs
+                    {TEXT("PRack"),TEXT("PArmour"),TEXT("PHCabinet")},      // barracks
+                    {TEXT("PUrn"),TEXT("PHCandle"),TEXT("PSarcophagus")},   // catacombs
                     {TEXT("PStones"),TEXT("PBones"),TEXT("PUrn")},          // chasm ledges
                     {TEXT("PBones"),TEXT("PBones"),TEXT("PBones")},         // bridges (never used)
-                    {TEXT("PCage"),TEXT("PCrate"),TEXT("PBarrel")},         // camp
+                    {TEXT("PCage"),TEXT("PHCrate"),TEXT("PHBucket")},       // camp
                     {TEXT("PStatue"),TEXT("PUrn"),TEXT("PGold")},           // treasury
-                    {TEXT("PGlass"),TEXT("PGlass"),TEXT("PBanner")}};       // cathedral
+                    {TEXT("PGlass"),TEXT("PGlass"),TEXT("PHCandle")}};      // cathedral
                 Shape=Pick(ByZone[FMath::Min<int>(Here,9)][R.RandRange(0,2)],TEXT("VesperFern"));
                 if(Shape==TEXT("PGold")) { Put(Parent,Shape,NAME_None,Center({X,Y})+Out*80,FVector(45),FRotator(0,R.FRandRange(0,360),0),false); break; }
                 if(Shape==TEXT("PGlass"))

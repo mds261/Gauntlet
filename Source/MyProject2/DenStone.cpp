@@ -118,6 +118,10 @@ void AGoblinDenMode::ConfigureAssets()
         TEXT("PGlass"),TEXT("PCampfire"),TEXT("PArmour"),TEXT("PFountain"),TEXT("PFall"),TEXT("PStatue"),TEXT("PAltar")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Abbey"),Name)))
             Shapes.Add(Name,Part);
+    // Poly Haven CC0 furniture (Tools/Unreal/import_polyhaven.py).
+    for (const TCHAR* Name : {TEXT("PHCrate"),TEXT("PHBucket"),TEXT("PHCandle"),TEXT("PHLantern"),TEXT("PHCabinet")})
+        if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("PolyHaven"),Name)))
+            Shapes.Add(Name,Part);
     if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Abbey"),TEXT("MI_AbbeyWater"))))
         Surfaces.Add(TEXT("MI_AbbeyWater"),Mat);
     for (const TCHAR* Name : {TEXT("MI_PStone"), TEXT("MI_PCloth"), TEXT("MI_PWater")})

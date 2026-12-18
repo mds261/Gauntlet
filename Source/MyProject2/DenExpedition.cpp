@@ -467,7 +467,7 @@ void AGoblinDenMode::FloorQA()
         Spots={Center(Layout->Start),Cover(5),Center(Layout->Oath),Cover(30),Cover(55),Cover(80),Center(Layout->Boss),Center({Layout->Crossing.X+4,Layout->Crossing.Y})};
         // The handmade Abbey: one shot per place (entrance, barracks, camp, catacombs, island, treasury, vault, cathedral),
         // overviews of the courtyard and the chasm.
-        if(Layout->Handmade) Spots={Room(4)+FVector(-300,0,0),Room(0),Room(2),Room(3),Room(6),Room(7),Room(11)+FVector(-330,0,0),Room(10),Room(5),Room(6)};
+        if(Layout->Handmade) Spots={Center({9,29}),Center({12,7}),Center({41,9}),Center({12,50}),Center({47,31}),Center({32,48}),Center({43,52}),Center({69,25}),Room(5),Room(6)};
         for(FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
     }
     const int Slot=(Frame-2)/14, Step=(Frame-2)%14;

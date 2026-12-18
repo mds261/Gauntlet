@@ -1,0 +1,63 @@
+{
+ "PHCrate": {
+  "id": "wooden_crate_01",
+  "tris": 6576,
+  "size_cm": [
+   82.5,
+   40.9,
+   35.0
+  ],
+  "slots": [
+   "PHCrate"
+  ]
+ },
+ "PHBucket": {
+  "id": "wooden_bucket_01",
+  "tris": 5116,
+  "size_cm": [
+   36.7,
+   34.2,
+   55.0
+  ],
+  "slots": [
+   "PHBucket"
+  ]
+ },
+ "PHCandle": {
+  "id": "wooden_candlestick",
+  "tris": 6000,
+  "size_cm": [
+   9.7,
+   9.9,
+   22.0
+  ],
+  "slots": [
+   "PHCandle"
+  ]
+ },
+ "PHLantern": {
+  "id": "wooden_lantern_01",
+  "tris": 8321,
+  "size_cm": [
+   22.1,
+   23.5,
+   53.0
+  ],
+  "slots": [
+   "PHLantern",
+   "PHLanternGlass"
+  ]
+ },
+ "PHCabinet": {
+  "id": "GothicCabinet_01",
+  "tris": 12170,
+  "size_cm": [
+   171.9,
+   111.7,
+   236.1
+  ],
+  "slots": [
+   "PHCabinet"
+  ]
+ }
+}
