@@ -19,3 +19,4 @@
 .env
 .env.*
 /Tools/**/__pycache__/
+/Build/
