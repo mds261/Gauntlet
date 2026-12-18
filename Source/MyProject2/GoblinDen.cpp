@@ -111,20 +111,27 @@ void AGoblinDenMode::BeginPlay()
             if(auto* Variable=IConsoleManager::Get().FindConsoleVariable(Name))
                 Variable->Set(Value,ECVF_SetByCode);
         };
-        Set(TEXT("r.ScreenPercentage"),77);
+        FastProfile=true;
+        Set(TEXT("r.ScreenPercentage"),72);
         Set(TEXT("r.AntiAliasingMethod"),1);
         Set(TEXT("r.FXAA.Quality"),2);
         if(auto* Sharp=IConsoleManager::Get().FindConsoleVariable(TEXT("r.Tonemapper.Sharpen")))
             Sharp->Set(.4f,ECVF_SetByCode);
         Set(TEXT("r.MotionBlurQuality"),0);
-        Set(TEXT("r.ShadowQuality"),2);
-        Set(TEXT("r.Shadow.CSM.MaxCascades"),1);
-        Set(TEXT("r.Shadow.MaxCSMResolution"),1024);
+        // The dungeon has three authored direct lights. Keep their colour and
+        // use local contact patches on Iris in place of per-skeleton shadow passes.
+        Set(TEXT("r.DynamicGlobalIlluminationMethod"),0);
+        Set(TEXT("r.ReflectionMethod"),0);
+        Set(TEXT("r.ShadowQuality"),0);
+        Set(TEXT("r.Shadow.Virtual.Enable"),0);
+        Set(TEXT("r.DistanceFieldAO"),0);
+        Set(TEXT("r.DepthOfFieldQuality"),0);
+        Set(TEXT("r.LensFlareQuality"),0);
         Set(TEXT("r.ContactShadows"),0);
         Set(TEXT("r.SSR.Quality"),0);
         Set(TEXT("r.AmbientOcclusionLevels"),0);
         Set(TEXT("r.VolumetricFog"),0);
-        Set(TEXT("r.BloomQuality"),3);
+        Set(TEXT("r.BloomQuality"),1);
         UE_LOG(LogTemp,Display,TEXT("DEN Iris performance profile enabled"));
     }
     Reel = FParse::Param(FCommandLine::Get(), TEXT("Reel"));
@@ -1428,9 +1435,15 @@ FVector AGoblinDenMode::DesiredRoute(FVector From) const
 {
     const FIntPoint C = Tile(From);
     const FVector Aim = Direction(From, HeroPosition);
-    bool Straight = true;
-    for (float P=.2f; P<1; P+=.2f)
-        if (!CanStand(FMath::Lerp(From,HeroPosition,P),44)) { Straight = false; break; }
+    // Fixed fractional probes used to skip a whole wall on a long chase.
+    const float Gap=Distance(From,HeroPosition);
+    bool Straight=Gap<1550;
+    if(Straight)
+    {
+        const int Steps=FMath::Max(1,FMath::CeilToInt(Gap/65.f));
+        for(int I=1;I<Steps;++I)
+            if(!CanStand(FMath::Lerp(From,HeroPosition,float(I)/Steps),44)) { Straight=false; break; }
+    }
     if (Straight || Flow.IsEmpty() || !IsWalkable(C)) return Aim;
     int32 Best = Flow[C.Y*Layout->Width+C.X];
     FIntPoint Choice = C;
@@ -2074,8 +2087,10 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
                 {
                     if(&Other==&Foe || Other.Health<=0) continue;
                     const FVector D=Foe.Position-Other.Position;
-                    const double Gap=D.Size2D();
-                    if(Gap<112 && Gap>0) Push+=D*((112-Gap)/(Gap*80));
+                    const double GapSq=D.SizeSquared2D();
+                    if(GapSq>=112*112 || GapSq<=0) continue;
+                    const double Gap=FMath::Sqrt(GapSq);
+                    Push+=D*((112-Gap)/(Gap*80));
                 }
                 Route=(Route+Push).GetSafeNormal2D();
             }
@@ -2086,14 +2101,15 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
         }
         if (Foe.Body.Actor)
         {
-            Foe.Body.Actor->SetActorLocation(Foe.Position);
+            FRotator Heading=Foe.Body.Actor->GetActorRotation();
             if (!Foe.Aim.IsNearlyZero())
             {
                 FRotator Pose=Foe.Aim.Rotation();
                 Pose.Pitch=Foe.Flinch*(Heavy || Boss ? 34 : 78) +
                     (Foe.Phase>0 ? (Spitter ? 9 : Heavy ? 6 : -5) : Foe.RushLeft>0 ? -11 : 0);
-                Foe.Body.Actor->SetActorRotation(FMath::RInterpTo(Foe.Body.Actor->GetActorRotation(),Pose,Delta,16));
+                Heading=FMath::RInterpTo(Heading,Pose,Delta,16);
             }
+            Foe.Body.Actor->SetActorLocationAndRotation(Foe.Position,Heading);
         }
         if (Foe.Type == 4) UpdateChargeMark(Foe);
     }

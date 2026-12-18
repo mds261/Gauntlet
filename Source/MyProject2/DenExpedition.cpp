@@ -24,7 +24,7 @@ void AGoblinDenMode::PlanExpedition()
     D.Width=80; D.Height=60;
     D.Cells.Init(0,D.Width*D.Height);
     FRandomStream R(3571+Level*3217+FloorIndex*131);
-    if(Level==0 && FloorIndex==0) { PlanAbbey(); return; }
+    if(Level==0 && FloorIndex==0) { PlanAbbey(); PartitionRooms(); return; }
     // Per-run luck: which corner hides the reliquary, where the waystones stand, whether a chest bites.
     FRandomStream Luck(RunSeed*31+Level*977+FloorIndex*131+7);
     auto TileAt=[&](int X,int Y)->uint8& { return D.Cells[Y*D.Width+X]; };
@@ -101,6 +101,7 @@ void AGoblinDenMode::PlanExpedition()
     for(int I=0;I<Finds.Num();++I) if(Finds[I].Kind==EFindKind::Gold && Finds[I].Cell!=D.Vault) Plain.Add(I);
     if(Plain.Num() && Luck.FRand()<.34f) Finds[Plain[Luck.RandRange(0,Plain.Num()-1)]].Kind=EFindKind::Mimic;
     StampSolids();
+    PartitionRooms();
 }
 
 void AGoblinDenMode::DressExpedition()
@@ -366,9 +367,24 @@ void AGoblinDenMode::ExpeditionQA()
                 if(K==1) Verify(Reach(F.Cell),TEXT("pickup route"));
                 else if(K!=6 && K!=7 && K!=3 && K!=4) { Verify(false,TEXT("pickup on blocked cell")); UE_LOG(LogTemp,Error,TEXT("  find %d at %d,%d kind %d"),int(F.Kind),F.Cell.X,F.Cell.Y,K); }
             }
+            int Interior=0;
+            for(int I=0;I<Layout->Cells.Num();++I) if(Layout->Cells[I]==9)
+            {
+                ++Interior;
+                Verify(!IsWalkable({I%Layout->Width,I/Layout->Width}),TEXT("partition collision"));
+            }
+            Verify(Interior>45,TEXT("interior coverage"));
+            if(RunSeed==1) UE_LOG(LogTemp,Display,TEXT("PARTITIONS floor %d cells %d"),Level*5+FloorIndex,Interior);
+            for(const auto& T:Layout->Traps) Verify(Reach(T.Cell),TEXT("trap path"));
+            Verify(Reach(Layout->Oath) && Reach(Layout->FirstPack),TEXT("oath and entrance"));
             Verify(Reach(Layout->SecretEntry) && Reach(Layout->VaultEntry),TEXT("secret entrances"));
             GateOpen=SecretOpen=true; FlowOrigin={-1,-1}; RebuildFlow();
             Verify(Reach(Layout->Exit) && Reach(Layout->Cache),TEXT("exit route"));
+            for(int Wave=1;Wave<=3;++Wave) for(int N=1;N<=7+Wave*2+FloorIndex+Level;++N)
+            {
+                const FVector P=Center(Layout->Boss)+FVector::ForwardVector.RotateAngleAxis(N*137+Wave*43,FVector::UpVector)*1050;
+                Verify(CanStand(P,50) && Reach(Tile(P)),TEXT("wave landing"));
+            }
             if(RunSeed==1) UE_LOG(LogTemp,Display,TEXT("EXPEDITION plan %d solids %d finds %d"),Level*5+FloorIndex,Layout->Solids.Num(),Finds.Num());
             if(RunSeed==1 && Level+FloorIndex==0) // ASCII atlas of the handmade Abbey for review
                 for(int Y=0;Y<Layout->Height;++Y)
@@ -468,6 +484,18 @@ void AGoblinDenMode::FloorQA()
         // The handmade Abbey: one shot per place (entrance, barracks, camp, catacombs, island, treasury, vault, cathedral),
         // overviews of the courtyard and the chasm.
         if(Layout->Handmade) Spots={Center({9,29}),Center({12,7}),Center({41,9}),Center({12,50}),Center({47,31}),Center({32,48}),Center({43,52}),Center({69,25}),Room(5),Room(6)};
+        if(Layout->Handmade)
+        {
+            Spots.Add(Center({8,19})); Spots.Add(Center({25,30}));
+            Spots.Add(Center({36,11})); Spots.Add(Center({26,51}));
+        }
+        for(auto& Spot:Spots)
+            if(!IsWalkable(Tile(Spot)))
+            {
+                const FIntPoint C=Tile(Spot);
+                for(auto Offset:{FIntPoint(0,1),FIntPoint(0,-1),FIntPoint(1,0),FIntPoint(-1,0)})
+                    if(IsWalkable(C+Offset)) { Spot=Center(C+Offset); break; }
+            }
         for(FDenFoe& E : Foes) E.Body.Actor->SetActorHiddenInGame(true);
     }
     const int Slot=(Frame-2)/14, Step=(Frame-2)%14;
@@ -503,6 +531,9 @@ void AGoblinDenMode::MotionQA()
     static int Frame=0;
     static double StartTime=0, MaxAimDrift=0, LastTime=0;
     static TArray<double> Samples;
+    static int Horde=0;
+    static int MinNear=999;
+    static double Work=0;
     ++Frame;
     constexpr float Dt=1.f/30.f;
     if(Frame==1)
@@ -511,7 +542,14 @@ void AGoblinDenMode::MotionQA()
         HeroPosition=Center(Layout->Boss);
         Hero.Actor->SetActorLocation(HeroPosition);
         GateOpen=true;
-        Pack(Layout->Boss,12);
+        FParse::Value(FCommandLine::Get(),TEXT("HordeQA="),Horde);
+        Horde=FMath::Clamp(Horde,0,80);
+        Pack(Layout->Boss,Horde?Horde:12);
+        if(Horde)
+        {
+            for(int I=Foes.Num()-Horde;I<Foes.Num();++I)
+                Foes[I].Health=Foes[I].Maximum=100000;
+        }
         UpdateCamera(0,true);
         for(float Rate:{15.f,30.f,60.f,120.f})
         {
@@ -525,6 +563,11 @@ void AGoblinDenMode::MotionQA()
             }
         }
     }
+    if(Horde && Frame>330)
+    {
+        if(Frame==333) FPlatformMisc::RequestExit(false);
+        return;
+    }
     if(Frame==30) StartTime=LastTime=FPlatformTime::Seconds();
     if(Frame>30)
     {
@@ -532,15 +575,28 @@ void AGoblinDenMode::MotionQA()
         Samples.Add((Now-LastTime)*1000);
         LastTime=Now;
     }
-    if(Frame==150)
+    if(Frame==(Horde?330:150))
     {
         Samples.Sort();
-        UE_LOG(LogTemp,Display,TEXT("DEN MOTION 120 frames: %.1f fps, median %.1f ms, p95 %.1f ms, aim drift %.4f cm"),
+        if(!Horde) UE_LOG(LogTemp,Display,TEXT("DEN MOTION 120 frames: %.1f fps, median %.1f ms, p95 %.1f ms, aim drift %.4f cm"),
             120/(LastTime-StartTime),Samples[60],Samples[113],MaxAimDrift);
+        if(Horde)
+        {
+            int Slow=0;
+            for(double Ms:Samples) if(Ms>16.7) ++Slow;
+            UE_LOG(LogTemp,Display,TEXT("DEN HORDE %d enemies (%d min within 16 m), %.1f fps, median %.2f ms, p95 %.2f ms, slow %d/300, sim %.2f ms"),
+                Horde,MinNear,300/(LastTime-StartTime),Samples[150],Samples[284],Slow,Work*1000/300);
+        }
         if(MaxAimDrift>.01) UE_LOG(LogTemp,Error,TEXT("DEN MOTION unexpected aim pan"));
-        FPlatformMisc::RequestExit(false);
+        if(Horde)
+        {
+            Ring(HeroPosition+FVector(315,0,0),145,TEXT("BloodGlow"),.3f);
+            FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("HordeCombat.png")),false,false);
+        }
+        else FPlatformMisc::RequestExit(false);
         return;
     }
+    const double SimStart=FPlatformTime::Seconds();
     Facing=Frame%16<8?FVector::ForwardVector:-FVector::ForwardVector;
     Hero.MoveVelocity=FVector(0,Frame%60<30?405:-405,0);
     HeroPosition=Slide(HeroPosition,Hero.MoveVelocity*Dt,46);
@@ -551,6 +607,13 @@ void AGoblinDenMode::MotionQA()
     Shake=FMath::Max(0.f,Shake-Dt*108);
     RebuildFlow(); UpdateEnemies(Dt); UpdateBolts(Dt);
     Rehearse(Dt); UpdateEffects(Dt); UpdateCamera(Dt);
-    if(Frame==91) FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("MotionCheck.png")),false,false);
+    if(Horde && Frame>=30)
+    {
+        Work+=FPlatformTime::Seconds()-SimStart;
+        int Near=0;
+        for(const auto& E:Foes) if(E.Health>0 && FVector::DistSquared2D(E.Position,HeroPosition)<FMath::Square(1600.)) ++Near;
+        MinNear=FMath::Min(MinNear,Near);
+    }
+    if(Frame==(Horde?26:91)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("MotionCheck.png")),false,false);
 }
 #endif

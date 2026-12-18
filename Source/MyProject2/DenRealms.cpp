@@ -194,6 +194,42 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
         Put(Parent,Shape,NAME_None,At+FVector(0,0,1),FVector(100*Fit(Shape.ToString())),FRotator(0,float((H>>3)%4*90+int((H>>9)%25)-12),0),true);
         if(Shape==TEXT("PBrazier") && Burning<6) { Lamp(Parent,At+FVector(0,0,150),M.Lamp,2400,560,false); ++Burning; }
     }
+    // Broken vault ribs project over the sides of the tunnel. The centre
+    // stays open overhead even at the closest combat zoom.
+    if(Shapes.Contains(TEXT("VaultSpring")))
+    {
+        const auto Wall=[&](int X,int Y)
+        {
+            return (Kind(X,Y)==0 || Kind(X,Y)==9) && Zone(X,Y)!=DenZone::Chasm;
+        };
+        for(int Y=2;Y<Layout->Height-2;++Y) for(int X=2;X<Layout->Width-2;++X)
+        {
+            if(Kind(X,Y)!=1 || Zone(X,Y)==DenZone::Bridge) continue;
+            const FVector P=Center({X,Y});
+            const bool Tunnel=Kind(X,Y-1)==1 && Kind(X,Y+1)==1 && Y%3==1;
+            const bool Gallery=Kind(X-1,Y)==1 && Kind(X+1,Y)==1 && X%3==0;
+            for(int Span:{1,2})
+            {
+                const bool NS=Tunnel && Wall(X-Span,Y) && Wall(X+Span,Y)
+                    && (Span==1 || (Kind(X-1,Y)==1 && Kind(X+1,Y)==1));
+                const bool EW=Gallery && Wall(X,Y-Span) && Wall(X,Y+Span)
+                    && (Span==1 || (Kind(X,Y-1)==1 && Kind(X,Y+1)==1));
+                if(!NS && !EW) continue;
+                const FVector Axis=NS?FVector::ForwardVector:FVector::RightVector;
+                for(int S:{-1,1})
+                {
+                    const FVector Edge=P+Axis*S*((Span-.5)*Step-13);
+                    const float Height=EW && S==1?36.f:92.f;
+                    Put(Parent,TEXT("VaultSpring"),NAME_None,Edge,FVector(Span==1?80:134,115,Height),(-Axis*S).Rotation(),false);
+                }
+                // Footings stay at the edges so a gallery reads as one continuous floor.
+                for(int S:{-1,1})
+                    Put(Parent,TEXT("Block"),TEXT("Skin_PStone"),P+Axis*S*((Span-.5)*Step-36)+FVector(0,0,3),
+                        FVector(80,104,9),Axis.Rotation(),false);
+                break;
+            }
+        }
+    }
     // Wall-side set dressing in wide spaces only, so corridors stay clear.
     FRandomStream R(6113+Salt*97);
     const FIntPoint Dirs[]={{1,0},{-1,0},{0,1},{0,-1}};

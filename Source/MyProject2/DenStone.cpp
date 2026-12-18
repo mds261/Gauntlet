@@ -100,6 +100,15 @@ void AGoblinDenMode::ConfigureAssets()
         TEXT("LECrown"), TEXT("LEYoke"), TEXT("LEGirdle"), TEXT("LEShackle"), TEXT("LEFetter"), TEXT("LECrust")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Bosses"),Name)))
             Shapes.Add(Name,Part);
+    if(FastProfile)
+    {
+        if(auto* Shade=LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Crowd"),TEXT("M_FootprintShade"))))
+            Surfaces.Add(TEXT("FootprintShade"),Shade);
+        for(const TCHAR* Name:{TEXT("RVBlindSkull"),TEXT("RVBlindMantle"),TEXT("RVTideFrill"),
+                               TEXT("RVTideGlands"),TEXT("RVCairnBrow"),TEXT("RVCairnYoke")})
+            if(auto* Part=LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Crowd"),Name)))
+                Shapes.Add(FName(*(FString(TEXT("Crowd_"))+Name)),Part);
+    }
     // Per-dungeon architecture: Thornveil (TV) and Cinder Orchard (CE) kits and stone.
     for (const TCHAR* Name : {TEXT("TVBriarFall0"), TEXT("TVBriarFall1"), TEXT("TVCrown"), TEXT("TVSnag"), TEXT("TVPierWrap"),
         TEXT("CESeam0"), TEXT("CESeam1"), TEXT("CERafter"), TEXT("CETree"), TEXT("CEPierCollar"),
@@ -107,12 +116,17 @@ void AGoblinDenMode::ConfigureAssets()
         TEXT("CENestBase"), TEXT("CENestRib"), TEXT("CENestHeart"), TEXT("TVElder"), TEXT("CEChimney")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Depths"),Name)))
             Shapes.Add(Name,Part);
+    // Modular reliefs and props share the scan materials with the realm kits.
+    for(const TCHAR* Name:{TEXT("CloisterBays"),TEXT("ThornPalisade"),TEXT("KilnVents"),TEXT("VaultSpring"),TEXT("Cooperage"),TEXT("PilgrimHoard")})
+        if(auto* Part=LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Passages"),Name)))
+            Shapes.Add(Name,Part);
     // Expedition set dressing and its materials (tinted per floor in DressRealm).
     for (const TCHAR* Name : {TEXT("PCrate"),TEXT("PBarrel"),TEXT("PUrn"),TEXT("PBones"),TEXT("PColumn"),TEXT("PBrazier"),TEXT("PBanner"),
         TEXT("PSarcophagus"),TEXT("PPew"),TEXT("PForge"),TEXT("PCart"),TEXT("PCottage"),TEXT("PStones"),TEXT("PMushroom"),TEXT("PWell"),
         TEXT("PObelisk"),TEXT("PLavaRun"),TEXT("PPool"),TEXT("PArbor"),TEXT("PThrone"),TEXT("PFurnace")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("Realm"),Name)))
             Shapes.Add(Name,Part);
+    if(UStaticMesh* Cooperage=Shapes.FindRef(TEXT("Cooperage"))) Shapes.Add(TEXT("PBarrel"),Cooperage);
     // Forgotten Abbey showcase props (Tools/Blender/abbey_props.py).
     for (const TCHAR* Name : {TEXT("PTent"),TEXT("PCage"),TEXT("PRack"),TEXT("PBunk"),TEXT("PGold"),TEXT("PChains"),TEXT("PPlank"),TEXT("PGateRuin"),
         TEXT("PGlass"),TEXT("PCampfire"),TEXT("PArmour"),TEXT("PFountain"),TEXT("PFall"),TEXT("PStatue"),TEXT("PAltar")})
@@ -122,6 +136,7 @@ void AGoblinDenMode::ConfigureAssets()
     for (const TCHAR* Name : {TEXT("PHCrate"),TEXT("PHBucket"),TEXT("PHCandle"),TEXT("PHLantern"),TEXT("PHCabinet")})
         if (auto* Part = LoadObject<UStaticMesh>(nullptr,*Content(TEXT("PolyHaven"),Name)))
             Shapes.Add(Name,Part);
+    if(UStaticMesh* Treasure=Shapes.FindRef(TEXT("PilgrimHoard"))) Shapes.Add(TEXT("PGold"),Treasure);
     if (auto* Mat = LoadObject<UMaterialInterface>(nullptr,*Content(TEXT("Abbey"),TEXT("MI_AbbeyWater"))))
         Surfaces.Add(TEXT("MI_AbbeyWater"),Mat);
     for (const TCHAR* Name : {TEXT("MI_PStone"), TEXT("MI_PCloth"), TEXT("MI_PWater")})
@@ -389,7 +404,8 @@ void AGoblinDenMode::MakeDungeon()
     }
     const FLinearColor Fire = IsExpedition() ? Mood().Lamp : FireColor[Level];
     // The void under and around the maze is a dark, mood-tinted bed that melts into the fog.
-    FName VoidBed = IsExpedition() ? Tinted(TEXT("Void"),TEXT("MoodVoid"),Mood().Fog*.16f) : FName(TEXT("Void"));
+    // Void is already a dynamic instance. Use it directly if the scan is unavailable.
+    FName VoidBed(TEXT("Void"));
     if (IsExpedition())
         if (UMaterialInterface* Rock = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/GoblinDen/Scans/MI_Bedrock.MI_Bedrock")))
         {
@@ -435,7 +451,9 @@ void AGoblinDenMode::MakeDungeon()
     Place(Bed,TEXT("Block"),VoidBed,Center({Layout->Width/2,Layout->Height/2})-FVector(0,0,130),FVector(Step*(Layout->Width+6),Step*(Layout->Height+6),53),FRotator::ZeroRotator,false);
     const auto Cell = [&](int32 X,int32 Y)
     {
-        return X<0 || X>=Layout->Width || Y<0 || Y>=Layout->Height ? 0 : static_cast<int32>(Layout->Cells[Y*Layout->Width+X]);
+        if(X<0 || X>=Layout->Width || Y<0 || Y>=Layout->Height) return 0;
+        const int Value=Layout->Cells[Y*Layout->Width+X];
+        return Value==9?0:Value;
     };
     // Handmade floors tag every cell with a zone: chasm void is open drop, bridges are plank decks, catacombs flood.
     const auto ZoneAt = [&](int32 X,int32 Y)->uint8
@@ -510,7 +528,8 @@ void AGoblinDenMode::MakeDungeon()
                 }
                 continue;
             }
-            if (ZoneAt(X,Y)==DenZone::Chasm)
+            const bool Partition=Layout->Cells[Y*Layout->Width+X]==9;
+            if (!Partition && ZoneAt(X,Y)==DenZone::Chasm)
             {
                 // The Great Chasm: a black abyss, a cliff lip wherever floor meets it, chains and roots in the dark.
                 Place(Bed,TEXT("Block"),Abyss,At-FVector(0,0,92),FVector(Step,Step,8),FRotator::ZeroRotator,false);
@@ -541,7 +560,49 @@ void AGoblinDenMode::MakeDungeon()
             const bool East = Cell(X+1,Y)!=0;
             const bool West = Cell(X-1,Y)!=0;
             if (!(North || South || East || West)) continue;
-            const float WallHeight = North && !South ? 118 : Art.FRandRange(214,265);
+            // Cut the camera-facing edge down to waist height. Only solid
+            // masonry enters the collision grid, never the decorative ribs.
+            const float WallHeight = North && (!South || Partition) ? 104 : Art.FRandRange(214,265);
+            if(IsExpedition() && (Partition || ((X+Y*3)%3!=0 && WallHeight>150)))
+            {
+                const int Side=South?1:East?2:West?3:0;
+                const FVector Out=Side==1?FVector::RightVector:Side==2?FVector::ForwardVector:
+                    Side==3?-FVector::ForwardVector:-FVector::RightVector;
+                const FVector Face=At+Out*159;
+                const bool Timber=Level==1 || ZoneAt(X,Y)==DenZone::Camp;
+                const FName Panel=Timber?TEXT("ThornPalisade"):Level==2?TEXT("KilnVents"):TEXT("CloisterBays");
+                if(Side && Shapes.Contains(Panel))
+                    Place(Masonry,Panel,NAME_None,Face,FVector(92,96,WallHeight/(Timber?2.04:2.26)),Out.Rotation(),false);
+                if(Side && WallHeight>150 && (X+Y)%3==0 && Shapes.Contains(TEXT("VaultSpring")))
+                    Place(Detail,TEXT("VaultSpring"),NAME_None,Face+Out*13,FVector(93,102,86),Out.Rotation(),false);
+                Place(Masonry,TEXT("Block"),Slate,At+FVector(0,0,WallHeight*.5f-5),FVector(329,329,WallHeight));
+                // Broken coping, with staggered joints and an exposed central channel.
+                const bool AlongX=North || South;
+                const FRotator FacingWall(0,AlongX?0:90,0);
+                const int Hash=X*31+Y*13+X*Y;
+                for(int S:{-1,1})
+                {
+                    const int Split=137+((Hash+S*13)%57);
+                    for(int Half:{0,1})
+                    {
+                        const int Span=Half?330-Split:Split;
+                        const float Z=WallHeight+4+((Hash+Half*11+S*3)%9);
+                        const FVector Shift(Half?Split*.5f:(Split-330)*.5f,S*102,Z);
+                        Place(Masonry,TEXT("Block"),Slate,At+FacingWall.RotateVector(Shift),
+                            FVector(Span-4,135,27),FacingWall+FRotator(0,(Hash+Half)%3-1,0),false);
+                    }
+                }
+                if(!Coping.IsNone() && Hash%5==1)
+                    Place(Detail,Coping,NAME_None,At+FVector(0,0,WallHeight+14),FVector(99),FacingWall,false);
+                else if(Hash%3!=0)
+                {
+                    const FVector Top=At+FVector(Hash%125-62,Hash%147-73,WallHeight+21);
+                    Place(Detail,TEXT("ShaleFall"),NAME_None,Top,FVector(111+Hash%88),FRotator(0,Hash%360,0),false);
+                    if(Level!=2 && Hash%2==0)
+                        Place(Detail,TEXT("AutumnDrift"),NAME_None,Top,FVector(150),FRotator(0,Hash%180,0),false);
+                }
+                continue;
+            }
             Place(Masonry,TEXT("Block"),Slate,At+FVector(0,0,WallHeight*.5f-8),FVector(318,318,WallHeight));
             for (int32 Row=0;Row<(WallHeight<130 ? 2 : 3);Row++)
             {
@@ -586,7 +647,7 @@ void AGoblinDenMode::MakeDungeon()
                     Place(Detail,Face,NAME_None,At+Out*(Level==1 ? 170 : 168)+Side*((Hash%2 ? 1.f : -1.f)*(Hash%40)),FVector(100,100*(1+Hash%3*.08f),100*Z),Out.Rotation());
                 }
             }
-            if (WallHeight > 200 && (X+Y)%3 != 1)
+            if (WallHeight > 200 && (X+Y)%3 != 1 && (!IsExpedition() || Level==0))
             {
                 const FVector Front = South ? FVector::RightVector : East ? FVector::ForwardVector : -FVector::ForwardVector;
                 Place(Masonry,TEXT("Lancet"),NAME_None,At+Front*166,FVector(100,100,WallHeight*.443f),Front.Rotation());
@@ -733,7 +794,8 @@ void AGoblinDenMode::MakeDungeon()
                 for(int Side:{-1,1})
                 {
                     const FVector EntryStatue=Launch+FVector(427,Side*333,1);
-                    Place(Detail,TEXT("VigilSaint"),NAME_None,EntryStatue,FVector(110),FRotator(0,144,0));
+                    Place(Detail,Level==0?TEXT("VigilSaint"):Level==1?TEXT("PArbor"):TEXT("PForge"),
+                        NAME_None,EntryStatue,FVector(105),FRotator(0,144,0));
                     Place(Detail,TEXT("VesperFern"),NAME_None,EntryStatue+FVector(46,18,0),FVector(112));
                     Lamp(Detail,EntryStatue+FVector(-90,24,115),FireColor[Level],3200,435);
                 }
@@ -1012,7 +1074,13 @@ void AGoblinDenMode::Rehearse(float Delta)
         FAct& A=*State;
         const bool Down=A.Death>=0;
         if(!Down && E.Health<=0) continue;
-        if(!Down && IsExpedition() && FVector::DistSquared2D(E.Position,HeroPosition)>FMath::Square(2200.f)) continue;
+        if(IsExpedition())
+        {
+            const bool Remote=!Down && FVector::DistSquared2D(E.Position,HeroPosition)>FMath::Square(2200.f);
+            if(auto* Gait=Cast<USkeletalMeshComponent>(B.Mesh); Gait && Gait->IsComponentTickEnabled()==Remote)
+                Gait->SetComponentTickEnabled(!Remote);
+            if(Remote) continue;
+        }
         if(Down)
         {
             A.Death+=Delta;
@@ -1321,6 +1389,12 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
     FDenBody Result;
     Result.Model = Folder;
     Result.Actor = Group(Folder,Position);
+    if(FastProfile && IsExpedition() && Surfaces.Contains(TEXT("FootprintShade")))
+    {
+        const float Width=Height*(Folder==TEXT("Broodmother") ? 2.4f : .96f);
+        Piece(Result.Actor,TEXT("VigilGround"),TEXT("FootprintShade"),Position+FVector(0,0,4),
+              FVector(Width,Width*.86f,100),FRotator::ZeroRotator,false)->SetAbsolute(false,true,false);
+    }
     const bool Orc = Folder == TEXT("Ironjaw");
     const FString ArtFolder = FString(TEXT("/Game/GoblinDen/Art/"))+(Orc ? FString(TEXT("Cyclops")) : Folder);
     const FString CombatFolder = FString(TEXT("/Game/GoblinDen/Combat/"))+Folder;
@@ -1354,6 +1428,15 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
         if (Row.AssetClassPath != USkeletalMesh::StaticClass()->GetClassPathName()) continue;
         USkeletalMesh* Candidate = Cast<USkeletalMesh>(Row.GetAsset());
         if (Candidate && (!Winner || Candidate->GetBounds().SphereRadius > Winner->GetBounds().SphereRadius)) Winner = Candidate;
+    }
+    const bool Crowd=FastProfile && IsExpedition() && Winner &&
+        (Folder==TEXT("Stalker") || Folder==TEXT("Spitter") || Folder==TEXT("Cyclops") || Orc);
+    if(Crowd)
+    {
+        const FString Name=Winner->GetName();
+        const FString Path=FString::Printf(TEXT("/Game/GoblinDen/Crowd/%s.%s"),*Name,*Name);
+        if(auto* Lean=LoadObject<USkeletalMesh>(nullptr,*Path); Lean && Lean->GetSkeleton()==Winner->GetSkeleton())
+            Winner=Lean;
     }
     if (Winner)
     {
@@ -1389,6 +1472,7 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
             Result.Actor->AddInstanceComponent(Posed);
             Posed->SetupAttachment(Result.Actor->GetRootComponent());
             Posed->SetSkinnedAssetAndUpdate(Winner);
+            if(Crowd) Posed->SetForcedLOD(Winner->GetLODNum());
             Posed->SetRelativeTransform(Mesh->GetRelativeTransform());
             Posed->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Posed->RegisterComponent();
@@ -1448,7 +1532,10 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
                 Scale = Span.Size() * .01f;
                 Local = Local * FRotationMatrix::MakeFromXZ(Span,FVector::UpVector).ToQuat();
             }
-            auto* Part = Piece(Result.Actor,Shape,NAME_None,Position,FVector(100));
+            const FName Reduced=Crowd ? FName(*(TEXT("Crowd_")+Shape.ToString())) : NAME_None;
+            const bool ReducedPart=Shapes.Contains(Reduced);
+            auto* Part = Piece(Result.Actor,ReducedPart?Reduced:Shape,NAME_None,Position,FVector(100));
+            if(ReducedPart) Part->SetForcedLodModel(2);
             Part->AttachToComponent(DisplayRig,FAttachmentTransformRules::SnapToTargetNotIncludingScale,Bone);
             Part->SetAbsolute(false,false,true);
             Part->SetWorldScale3D(FVector(Scale));
@@ -1985,13 +2072,8 @@ void AGoblinDenMode::Ring(FVector Position,float Radius,FName Surface,float Dura
 {
     if (Motes.Num()>205) return;
     Position.Z = 18;
-    AActor* Mark = Group(TEXT("Combat tell"),Position);
-    const int32 Segments = Radius>300 ? 31 : 21;
-    for (int32 I=0;I<Segments;I++)
-    {
-        const FVector Ray = FVector::ForwardVector.RotateAngleAxis(I*360.f/Segments,FVector::UpVector);
-        Piece(Mark,TEXT("Block"),Surface,Position+Ray*Radius,FVector(Radius*5.8f/Segments,Radius>300 ? 10 : 6,3),FRotator(0,Ray.Rotation().Yaw+90,0),false);
-    }
+    AActor* Mark=Prop(Radius>300?TEXT("WideTell"):TEXT("NearTell"),Surface,Position,
+                      FVector(Radius,Radius,150),FRotator::ZeroRotator,false);
     Motes.Add({Mark,FVector::ZeroVector,FVector::ZeroVector,Duration,Duration});
 }
 
@@ -2006,7 +2088,7 @@ void AGoblinDenMode::Burst(FVector Position,FName Surface,int32 Count,float Forc
         const bool Bright=Surface==TEXT("Spark") || Surface==TEXT("Cold") || Surface==TEXT("BloodGlow");
         const FVector Scale=Bright ? FVector(Size*2.4,Size*.29,Size*.29) :
             Surface==TEXT("Blood") ? FVector(Size*1.3,Size*.56,Size*.56) : FVector(Size*.8,Size*.62,Size*.51);
-        AActor* Fleck = Prop(TEXT("Orb"),Surface,Position,Scale,Ray.Rotation(),false);
+        AActor* Fleck = Prop(FastProfile?TEXT("ImpactChip"):TEXT("Orb"),Surface,Position,Scale,Ray.Rotation(),false);
         Motes.Add({Fleck,Ray*Art.FRandRange(Force*.31f,Force),Art.VRand()*530,Life,Life});
     }
 }

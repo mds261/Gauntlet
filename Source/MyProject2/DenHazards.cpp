@@ -11,7 +11,7 @@ namespace
     // The rings share vertices for a smooth silhouette. Each face gets its own UV corners.
     struct FSection { float X, Z, Width, Depth; };
 
-    UStaticMesh* CastMesh(UObject* Owner, std::initializer_list<FSection> Profile, int32 Sides, float Roughness)
+    UStaticMesh* CastMesh(UObject* Owner, std::initializer_list<FSection> Profile, int32 Sides, float Roughness, bool Dashed=false)
     {
         FMeshDescription Description;
         FStaticMeshAttributes Attributes(Description);
@@ -31,7 +31,7 @@ namespace
         {
             for (int32 Side = 0; Side < Sides; ++Side)
             {
-                const float Angle = 2.f * PI * Side / Sides;
+                const float Angle = 2.f * PI * (Side + (Dashed && Side%2 ? .84f : 0.f)) / Sides;
                 const float Variation = 1.f + Roughness * FMath::Sin(5.f * Angle + Row * .95f)
                     + Roughness * .45f * FMath::Cos(3.f * Angle - Row * .7f);
                 const FVertexID Id = Description.CreateVertex();
@@ -58,6 +58,7 @@ namespace
         {
             for (int32 S = 0; S < Sides; ++S)
             {
+                if(Dashed && S%2) continue;
                 const FVertexInstanceID Face[] = {Corner(R, S), Corner(R, S + 1), Corner(R + 1, S + 1), Corner(R + 1, S)};
                 Description.CreatePolygon(Surface, Face);
             }
@@ -79,6 +80,10 @@ namespace
 
 void AGoblinDenMode::ConfigureHazards()
 {
+    // Reuse one dashed mesh per attack instead of spawning 21 or 31 components.
+    Shapes.Add(TEXT("NearTell"), CastMesh(this, {{0,-1,97,97},{0,-1,103,103},{0,1,103,103},{0,1,97,97},{0,-1,97,97}},42,0,true));
+    Shapes.Add(TEXT("WideTell"), CastMesh(this, {{0,-1,99,99},{0,-1,101,101},{0,1,101,101},{0,1,99,99},{0,-1,99,99}},62,0,true));
+    Shapes.Add(TEXT("ImpactChip"), CastMesh(this, {{0,-50,1,1},{0,-22,43,43},{0,20,46,46},{0,50,1,1}},6,.05f));
     Shapes.Add(TEXT("ForgedSpike"), CastMesh(this, {{0,0,1,1},{0,4,46,40},{0,14,43,36},{-3,30,33,27},{-8,68,20,14},{-14,100,1,1}}, 4, .08f));
     Shapes.Add(TEXT("Sickle"), CastMesh(this, {{-12,0,2,2},{-8,6,36,8},{0,22,43,8},{10,50,33,6},{16,81,22,4},{8,100,1,1}}, 6, .035f));
     Shapes.Add(TEXT("NestRib"), CastMesh(this, {{0,0,2,2},{2,7,39,36},{12,26,41,33},{21,48,31,25},{18,70,24,20},{3,87,14,15},{-22,100,1,1}}, 12, .16f));
@@ -133,7 +138,9 @@ void AGoblinDenMode::MakeTrap(const FDenTrapCell& Cell)
             for (int32 J=-2; J<=2; ++J)
             {
                 const FVector Seat = At + Trap.Axis * (I*74+J%2*13) + Across * (J*46);
-                Piece(Fixture,TEXT("Cylinder"),TEXT("OldSteel"),Seat+FVector(0,0,14),FVector(37,37,8));
+                // A dark socket and a narrow worn rim, visible even with spikes retracted.
+                Piece(Fixture,TEXT("Cylinder"),TEXT("Rust"),Seat+FVector(0,0,14),FVector(36,36,8),Rotation,false);
+                Piece(Fixture,TEXT("Cylinder"),TEXT("Tar"),Seat+FVector(0,0,18),FVector(27,27,2),Rotation,false);
                 Trap.Moving.Add(Piece(Fixture,TEXT("ForgedSpike"),TEXT("OldSteel"),Seat-FVector(0,0,100),
                     FVector(27,24,114),FRotator(0,J*39+I*22,0)));
             }

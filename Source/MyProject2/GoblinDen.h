@@ -152,6 +152,7 @@ public:
     bool Finale() const { return !IsExpedition() || FloorIndex==4; }
     void PlanExpedition();
     void PlanAbbey();
+    void PartitionRooms();
     int32 RunSeed=0; // rolled each time a floor is planned; moves secrets, waystones and mimics
     void DressExpedition();
     void ExpeditionTick(float Delta);
@@ -342,6 +343,7 @@ private:
     void FallHero(float Delta);
     void Cloth(float Delta);
     class UPoseableMeshComponent* DressRig(AActor* HostActor,const FString& Name);
+    bool FastProfile = false;
     bool Reel = false;
 
     friend class ADenHUD;
