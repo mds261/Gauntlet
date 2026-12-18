@@ -134,7 +134,8 @@ void AGoblinDenMode::BeginPlay()
         Set(TEXT("r.BloomQuality"),1);
         UE_LOG(LogTemp,Display,TEXT("DEN Iris performance profile enabled"));
     }
-    Reel = FParse::Param(FCommandLine::Get(), TEXT("Reel"));
+    Trailer = FParse::Param(FCommandLine::Get(), TEXT("Trailer"));
+    Reel = Trailer || FParse::Param(FCommandLine::Get(), TEXT("Reel"));
     View = GetWorld()->SpawnActor<ACameraActor>();
     View->GetCameraComponent()->SetFieldOfView(47);
     View->GetCameraComponent()->PostProcessBlendWeight = 1;
@@ -357,7 +358,7 @@ void AGoblinDenMode::LoadStage(int32 Stage, bool InMenu, bool Hall)
     Finds.Reset(); Gold=Keys=RushWave=RushAlive=PendingRaid=0; RushClock=Arrival=0;
     FloorIndex=Checkpoints[Level];
     // Keep the selection diorama and legacy single-room art captures lightweight.
-    if(!Hall && !InMenu && !Reel && !FParse::Param(FCommandLine::Get(),TEXT("RootveinQA")) && !FParse::Param(FCommandLine::Get(),TEXT("DenShot")))
+    if(!Hall && !InMenu && (!Reel || Trailer) && !FParse::Param(FCommandLine::Get(),TEXT("RootveinQA")) && !FParse::Param(FCommandLine::Get(),TEXT("DenShot")))
     {
         Layout=&Expedition;
         RunSeed=FMath::Rand();
@@ -779,6 +780,8 @@ void AGoblinDenMode::PlayReel(float Delta)
         }
         MoveHero(ClearWish(Wish), Dist < 1100.f ? Aim : FVector::ZeroVector);
     };
+#include "DenTrailer.inl"
+
     if (Shot < 0)
     {
         ClassIndex = 0;
@@ -2508,7 +2511,7 @@ void AGoblinDenMode::CollectRelic(int32 Slot)
 
 void AGoblinDenMode::Save(bool Complete)
 {
-    if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA")) || FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) return;
+    if(Trailer || FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA")) || FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) return;
     if (!Saved) Saved = Cast<UDenRunSave>(UGameplayStatics::CreateSaveGameObject(UDenRunSave::StaticClass()));
     // Stage stores the highest awakened gate, including while revisiting a dungeon.
     Saved->Checkpoints=Checkpoints;
@@ -2551,6 +2554,7 @@ void AGoblinDenMode::Sound(const FString& Key,FVector Position,float Volume)
     {
         const float Attenuation = FMath::Clamp(1.f-Distance(Position,HeroPosition)/1860.f,0.f,1.f);
         if (Attenuation > .02f) UGameplayStatics::PlaySoundAtLocation(this,S,Position,Attenuation*Volume);
+        if (Trailer && Attenuation > .02f) UE_LOG(LogTemp,Display,TEXT("TRAILERSFX %d %s %.3f"),TrailerFrame,*Key,Attenuation*Volume);
     }
 }
 

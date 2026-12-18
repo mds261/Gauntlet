@@ -345,6 +345,8 @@ private:
     class UPoseableMeshComponent* DressRig(AActor* HostActor,const FString& Name);
     bool FastProfile = false;
     bool Reel = false;
+    bool Trailer = false; // -Trailer: scripted frame-by-frame capture (DenTrailer.inl)
+    int32 TrailerFrame = 0;
 
     friend class ADenHUD;
 };
