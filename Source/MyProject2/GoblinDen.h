@@ -68,6 +68,7 @@ struct FDenFoe
     float Health = 0, Maximum = 0, Phase = 0, Recovery = 0, BraceTime = 0, HexTime = 0, RushLeft = 0;
     int32 Type = 0, Pattern = 0;
     bool Alert = false, InRush=false;
+    int Flank=0;
     float Flinch = 0;
     FVector TollPoint = FVector::ZeroVector;
     TWeakObjectPtr<UStaticMeshComponent> Wings[2];
@@ -173,10 +174,26 @@ public:
     FVector HeroPosition = FVector::ZeroVector;
     FVector Facing = FVector(0,-1,0);
     TArray<FDenFoe> Foes;
+    int Reinforcements=0;
+    float RallyTime=0;
+    void Rally(float Delta);
+    struct FField { FVector P; float Wait,Life,Radius; int Kind; AActor* Visual=nullptr; };
+    TArray<FField> Fields;
+    float SlowTime=0, RaidTimer=0;
+    int Hatch=0;
+    void Field(FVector P,int Kind,float Wait,float Life,float Radius);
+    void UpdateFields(float Delta);
+    void GuardianCast(FDenFoe& E);
+    void BreakSeam();
     TArray<FDenNest> Nests;
     int32 Level = 0, ClassIndex = 0, Screen = 0, Relics = 0, Tonics = 2, Fallen = 0;
     float Health = 100, MaxHealth = 100, Fury = 0, Skill = 0, Dash = 0, NoticeTime = 0, Clock = 0;
-    bool GateOpen = false, SecretOpen = false, CacheOpen = false, BossDefeated = false, FoundSave = false;
+    bool GateOpen = false, SecretOpen = false, CacheOpen = false, BossDefeated = false, FoundSave = false, ConfirmNew = false;
+    FString SaveSlot=TEXT("GoblinDenThreeFires");
+#if !UE_BUILD_SHIPPING
+    bool Regression=false;
+    FKey TestPress;
+#endif
     FString Notice;
     TSet<FIntPoint> Explored;
 
@@ -262,7 +279,7 @@ private:
     float ArmLift = 0, Pull = 0, ReleaseAge = 1, GaitPhase = 0, DrawStart = 0, DrawTime = 0;
     FVector FlightOrigin = FVector::ZeroVector;
     void UpdateGear();
-    void AddEnemy(int32 Type, FVector Position);
+    void AddEnemy(int32 Type, FVector Position, bool Spiderling=false);
     void ResolveStrike();
     void DamageEnemy(FDenFoe& Foe, float Amount, bool Heavy = false, bool Hex = false);
     void DamageNest(FDenNest& Nest, float Amount, bool Heavy = false);

@@ -4,6 +4,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/Engine.h"
 #include "UnrealClient.h"
+#include "RenderTimer.h"
+#include "RHIGlobals.h"
+#include "Misc/FileHelper.h"
 
 const TCHAR* AGoblinDenMode::FloorTitle() const
 {
@@ -27,6 +30,7 @@ void AGoblinDenMode::PlanExpedition()
     if(Level==0 && FloorIndex==0) { PlanAbbey(); PartitionRooms(); return; }
     // Per-run luck: which corner hides the reliquary, where the waystones stand, whether a chest bites.
     FRandomStream Luck(RunSeed*31+Level*977+FloorIndex*131+7);
+    D.Zones.Init(DenZone::None,D.Cells.Num());
     auto TileAt=[&](int X,int Y)->uint8& { return D.Cells[Y*D.Width+X]; };
     auto Rect=[&](int X,int Y,int W,int H,uint8 Kind=1)
     {
@@ -70,6 +74,13 @@ void AGoblinDenMode::PlanExpedition()
                 int Offset=Row==1?0:R.RandRange(-2,2);
                 const bool Bridge=(Row==1 && Col==0) || FloorIndex==1 || (FloorIndex==2 && Col!=1);
                 Rect(X+8,Y+Offset,6,Bridge?0:1);
+                if(Bridge && Col>0)
+                    for(int U=X+6;U<=X+10;++U)
+                    {
+                        D.Zones[(Y+Offset)*D.Width+U]=DenZone::Bridge;
+                        for(int J:{-2,-1,1,2}) if(!TileAt(U,Y+Offset+J))
+                            D.Zones[(Y+Offset+J)*D.Width+U]=DenZone::Chasm;
+                    }
                 if(Col!=0) D.Traps.Add({{X+8,Y+Offset},int32((Row+Col+Level)%4)});
             }
         }
@@ -112,8 +123,18 @@ void AGoblinDenMode::DressExpedition()
         auto* A=F.Actor=Group(TEXT("Expedition treasure"),P);
         if(F.Kind==EFindKind::Wall)
         {
-            Piece(A,TEXT("Block"),TEXT("Iron"),P+FVector(0,0,98),FVector(120,320,196));
-            for(int I=0;I<6;++I) Piece(A,TEXT("Block"),TEXT("Gold"),P+FVector(61,(I%2)*12,21+I*26),FVector(4,5,36),FRotator(0,0,I%2?24:-24));
+            const int Face=Layout->VaultEntry.X>F.Cell.X?1:-1;
+            for(int J=-3;J<=3;++J)
+                Piece(A,TEXT("Cylinder"),TEXT("Iron"),P+FVector(0,J*46,96),FVector(15,15,192));
+            for(int Z:{19,155,192})
+                Piece(A,TEXT("Block"),TEXT("Rust"),P+FVector(0,0,Z),FVector(32,323,17));
+            Piece(A,TEXT("Block"),TEXT("Iron"),P+FVector(Face*24,0,99),FVector(50,71,139));
+            for(int Side:{-1,1})
+            {
+                const FVector Corner=Center(Layout->Vault)+FVector(-Face*203,Side*205,0);
+                Piece(A,TEXT("PChains"),NAME_None,Corner,FVector(82));
+            }
+            for(int I=0;I<6;++I) Piece(A,TEXT("Block"),TEXT("Gold"),P+FVector(Face*51,(I%2)*12,21+I*26),FVector(4,5,36),FRotator(0,0,I%2?24:-24));
             continue;
         }
         if(F.Kind==EFindKind::Waystone || F.Kind==EFindKind::Shrine)
@@ -141,6 +162,8 @@ void AGoblinDenMode::DressExpedition()
     AddEnemy(4,Center(Layout->Rooms[7]));
     AddEnemy(4,Center(Layout->Rooms[2]));
     Pack(Layout->FirstPack,4);
+    Reinforcements=3+Level;
+    RallyTime=2.4f;
 }
 
 int32 AGoblinDenMode::NearbyFind() const
@@ -160,7 +183,7 @@ const TCHAR* AGoblinDenMode::FindPrompt() const
     if(I==INDEX_NONE) return nullptr;
     switch(Finds[I].Kind)
     {
-        case EFindKind::Wall: return TEXT("R / A   Break the gilded seam");
+        case EFindKind::Wall: return TEXT("Strike or R / A   Break the lock");
         case EFindKind::Key: return TEXT("R / A   Take gate key");
         case EFindKind::Shrine: return TEXT("R / A   Buy a tonic   25 gold");
         case EFindKind::Waystone: return TEXT("R / A   Cross to opposite wing");
@@ -169,6 +192,18 @@ const TCHAR* AGoblinDenMode::FindPrompt() const
         case EFindKind::Hoard: return TEXT("R / A   Gather the hoard");
         case EFindKind::Gilded: return TEXT("R / A   Open gilded chest");
         default: return TEXT("R / A   Open chest");
+    }
+}
+
+void AGoblinDenMode::BreakSeam()
+{
+    for(int I=0;I<Finds.Num();++I)
+    {
+        const auto& F=Finds[I];
+        if(F.Kind!=EFindKind::Wall || F.Taken) continue;
+        const FVector To=Center(F.Cell)-HeroPosition;
+        if(Tile(HeroPosition)==Layout->VaultEntry && To.Size2D()<385 &&
+           FVector::DotProduct(To.GetSafeNormal2D(),StrikeAim)>.65) ClaimFind(I);
     }
 }
 
@@ -201,7 +236,14 @@ void AGoblinDenMode::ClaimFind(int32 I)
         {
             F.Actor->Destroy(); FlowOrigin={-1,-1};
             for(auto& Kind:Expedition.Cells) if(Kind==6 || Kind==7) Kind=1;
-            SendNotice(TEXT("The buried treasury opens"));
+            Burst(P+FVector(0,0,113),TEXT("Spark"),22,310);
+            Sound(TEXT("nest_collapse"),P,.65f);
+            if((RunSeed&1)!=0)
+            {
+                Pack(Layout->Vault,3);
+                SendNotice(TEXT("Prison break   /   Defeat the guards"));
+            }
+            else SendNotice(TEXT("The buried treasury opens"));
         }
         else
         {
@@ -283,8 +325,31 @@ void AGoblinDenMode::Pack(FIntPoint Cell,int32 Count,bool Trial)
     }
 }
 
+// One short second wave. Use the entrance route rather than spawning on the player.
+void AGoblinDenMode::Rally(float Delta)
+{
+    if(!Reinforcements || GateOpen || Fallen<2) return;
+    const FVector Camp=Center(Layout->FirstPack);
+    if(FVector::Dist2D(Camp,HeroPosition)>1850) {Reinforcements=0;return;}
+    if((RallyTime-=Delta)>0) return;
+    RallyTime=.36f;
+    const FVector Forward=(Camp-Center(Layout->Start)).GetSafeNormal2D();
+    for(float Angle:{0.f,45.f,-45.f,90.f,-90.f,180.f})
+    {
+        const FVector Point=Camp+Forward.RotateAngleAxis(Angle,FVector::UpVector)*710;
+        if(!CanStand(Point,55) || FVector::Dist2D(Point,HeroPosition)<580 || OpenFraction(Camp,Point)<1) continue;
+        AddEnemy(Reinforcements==1?1:0,Point);
+        Foes.Last().Alert=true;
+        Foes.Last().Recovery=.45f;
+        if(Reinforcements==3+Level) SendNotice(TEXT("Reinforcements at the entrance"),1.6f);
+        break;
+    }
+    --Reinforcements;
+}
+
 void AGoblinDenMode::ExpeditionTick(float Delta)
 {
+    Rally(Delta);
     if(!GateOpen || BossDefeated) return;
     if(Finale())
     {
@@ -525,7 +590,6 @@ void AGoblinDenMode::FloorQA()
 
 // Reproducible camera stress pass. Use real time for throughput, fixed time
 // for the same direction reversals, attacks and pressure on every GPU.
-#if !UE_BUILD_SHIPPING
 void AGoblinDenMode::MotionQA()
 {
     static int Frame=0;
@@ -533,7 +597,7 @@ void AGoblinDenMode::MotionQA()
     static TArray<double> Samples;
     static int Horde=0;
     static int MinNear=999;
-    static double Work=0;
+    static double Work=0, GameMs=0, RenderMs=0, GpuMs=0;
     ++Frame;
     constexpr float Dt=1.f/30.f;
     if(Frame==1)
@@ -573,6 +637,9 @@ void AGoblinDenMode::MotionQA()
     {
         const double Now=FPlatformTime::Seconds();
         Samples.Add((Now-LastTime)*1000);
+        GameMs+=FPlatformTime::ToMilliseconds(GGameThreadTime);
+        RenderMs+=FPlatformTime::ToMilliseconds(GRenderThreadTime);
+        GpuMs+=FPlatformTime::ToMilliseconds(GGPUFrameTime);
         LastTime=Now;
     }
     if(Frame==(Horde?330:150))
@@ -584,6 +651,9 @@ void AGoblinDenMode::MotionQA()
         {
             int Slow=0;
             for(double Ms:Samples) if(Ms>16.7) ++Slow;
+            const FString Summary=FString::Printf(TEXT("Enemies %d, min nearby %d, FPS %.1f, median %.2f ms, p95 %.2f ms, slow %d/300, simulation %.2f ms, game %.2f ms, render %.2f ms, GPU %.2f ms"),
+                Horde,MinNear,300/(LastTime-StartTime),Samples[150],Samples[284],Slow,Work*1000/300,GameMs/300,RenderMs/300,GpuMs/300);
+            FFileHelper::SaveStringToFile(Summary,*FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("HordeBenchmark.txt")));
             UE_LOG(LogTemp,Display,TEXT("DEN HORDE %d enemies (%d min within 16 m), %.1f fps, median %.2f ms, p95 %.2f ms, slow %d/300, sim %.2f ms"),
                 Horde,MinNear,300/(LastTime-StartTime),Samples[150],Samples[284],Slow,Work*1000/300);
         }
@@ -616,4 +686,3 @@ void AGoblinDenMode::MotionQA()
     }
     if(Frame==(Horde?26:91)) FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("MotionCheck.png")),false,false);
 }
-#endif

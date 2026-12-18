@@ -230,6 +230,14 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
             }
         }
     }
+    // Recessed crypt niches on solid cells, keeping the passage itself clear.
+    for(int Y=2;Y<Layout->Height-2;++Y) for(int X=2;X<Layout->Width-2;++X)
+    {
+        if(Kind(X,Y)!=9 || Kind(X,Y+1)!=1 || (X+Y*5)%7!=0) continue;
+        const FVector Foot=Center({X,Y})+FVector(0,159,0);
+        Put(Parent,Level==0?TEXT("PSarcophagus"):Level==1?TEXT("PCage"):TEXT("PFurnace"),
+            NAME_None,Foot,FVector(57),FRotator(0,90,0),false);
+    }
     // Wall-side set dressing in wide spaces only, so corridors stay clear.
     FRandomStream R(6113+Salt*97);
     const FIntPoint Dirs[]={{1,0},{-1,0},{0,1},{0,-1}};
@@ -305,6 +313,23 @@ void AGoblinDenMode::DressRealm(TFunctionRef<void(AActor*,FName,FName,FVector,FV
     UE_LOG(LogTemp,Display,TEXT("DEN DRESS floor %d solids %d lamps %d"),Salt,Layout->Solids.Num(),Burning);
     if(FloorIndex==4)
     {
+        // Low relief inside the combat circle. Tall silhouettes sit beyond reinforcement landings.
+        for(int I=0;I<12;++I)
+        {
+            const FVector Ray=FVector::ForwardVector.RotateAngleAxis(I*30,FVector::UpVector);
+            if(Level==0)
+            {
+                Put(Parent,TEXT("Block"),TEXT("Ivory"),Arena+Ray*526+FVector(0,0,2),FVector(538,7,3),Ray.Rotation(),false);
+                Put(Parent,TEXT("Block"),TEXT("Ivory"),Arena+Ray*773+FVector(0,0,3),FVector(6,414,3),Ray.Rotation(),false);
+            }
+            else if(Level==1)
+                Put(Parent,TEXT("AutumnDrift"),NAME_None,Arena+Ray*(655+I%3*115),FVector(205),Ray.Rotation(),false);
+            else
+                Put(Parent,TEXT("Block"),TEXT("Rust"),Arena+Ray*680+FVector(0,0,2),FVector(730,53,3),Ray.Rotation(),false);
+            if(I%3==0) continue;
+            const FName Rim=Level==0?TEXT("RVBower"):Level==1?TEXT("TVSnag"):TEXT("PFurnace");
+            Put(Parent,Rim,NAME_None,Arena+Ray*1460,FVector(Level==2?72:125),(-Ray).Rotation(),false);
+        }
         const TCHAR* Signature[]={TEXT("PColumn"),TEXT("PThrone"),TEXT("PFurnace")};
         const FName Shape=Pick(Signature[Level],TEXT("CathedralPier"));
         for(int Side:{-1,1})

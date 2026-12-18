@@ -263,11 +263,18 @@ void ADenHUD::DrawHUD()
             TEXT("Draw to pierce or use the fan to repel foes."),TEXT("Break a hex with a lance to chain frost.")};
         Centered(Roles[Den->ClassIndex],Mid,Y+434,Accent,1.16);
         Centered(Hints[Den->ClassIndex],Mid,Y+470,Ivory,1.03);
-        Banner(X,Y+542,440,TEXT("ENTER  /  A      Enter the Hall"),Over(542,601));
+        if(Den->ConfirmNew)
+        {
+            Panel(X,Y+416,440,259,Night);
+            Centered(TEXT("Replace saved expedition?"),Mid,Y+437,Gold,1.22);
+            Centered(TEXT("Current progress will be lost."),Mid,Y+481,Ivory,1.02);
+            Banner(X,Y+542,440,TEXT("Y  /  RB     Replace and start"),Over(542,601));
+        }
+        else Banner(X,Y+542,440,Den->FoundSave ? TEXT("ENTER  /  A     Continue") : TEXT("ENTER  /  A     New game"),Over(542,601));
         if (Den->FoundSave)
         {
             Panel(X,Y+615,440,50,Over(615,665) ? Bronze : Ink);
-            Centered(TEXT("C  /  X      Continue expedition"),Mid,Y+627,Ivory,1.11);
+            Centered(Den->ConfirmNew ? TEXT("ESC  /  B      Cancel") : TEXT("N  /  Y      New game"),Mid,Y+627,Ivory,1.11);
         }
         Rule(X+4,Y+705,432);
         Centered(TEXT("A  /  D     or     D-pad     to change champion"),Mid,Y+727,Muted,.95);

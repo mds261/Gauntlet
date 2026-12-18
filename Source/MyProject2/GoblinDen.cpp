@@ -40,7 +40,9 @@ class FDenGameModule : public FDefaultGameModuleImpl
             Entry.Font = Face(Name.Contains(TEXT("Bold")) ? TEXT("segoeuib.ttf") : Name.Contains(TEXT("Italic")) ? TEXT("segoeuii.ttf") : TEXT("segoeui.ttf"));
         }
         for (FTypefaceEntry& Entry : Font.FallbackTypeface.Typeface.Fonts) Entry.Font = Face(TEXT("seguisym.ttf"));
+#if WITH_EDITOR
         Font.MakeDirty();
+#endif
     }
 };
 IMPLEMENT_PRIMARY_GAME_MODULE(FDenGameModule, MyProject2, "MyProject2");
@@ -56,7 +58,7 @@ namespace
     constexpr float AttackDamage[] = {32, 27, 27, 34};
     constexpr float Charge[] = {.19f, .105f, .215f, .29f};
     constexpr float Cadence[] = {.45f, .29f, .43f, .57f};
-    constexpr const TCHAR* SaveSlot = TEXT("GoblinDenThreeFires");
+
     const TCHAR* Models[] = {TEXT("Knight"), TEXT("Blade"), TEXT("Archer"), TEXT("Mage"), TEXT("Stalker"), TEXT("Spitter"), TEXT("Cyclops"), TEXT("Broodmother"), TEXT("Crown"), TEXT("Ember")};
 
     float Distance(FVector A, FVector B) { return FVector::Dist2D(A,B); }
@@ -161,6 +163,11 @@ void AGoblinDenMode::BeginPlay()
     Exposure.bOverride_ColorContrast = true;
     Exposure.ColorContrast = FVector4(1.06,1.03,1.0,1);
     ConfigureAssets();
+#if !UE_BUILD_SHIPPING
+    Regression=FParse::Param(FCommandLine::Get(),TEXT("DenRegression"));
+    if(Regression) SaveSlot=TEXT("DenAutomatedRegression");
+#endif
+    if(FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) SaveSlot=TEXT("DenBenchmarkOnly");
     Saved = Cast<UDenRunSave>(UGameplayStatics::LoadGameFromSlot(SaveSlot,0));
     FoundSave = Saved && !Saved->Complete;
     LoadStage(0, true);
@@ -184,13 +191,18 @@ void AGoblinDenMode::Tick(float Delta)
             PC->SetInputMode(Mode);
         }
     }
+    if(FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) { MotionQA(); return; }
     if (Reel)
     {
         PlayReel(Delta);
         return;
     }
 #if !UE_BUILD_SHIPPING
-    if(FParse::Param(FCommandLine::Get(),TEXT("MotionQA"))) { MotionQA(); return; }
+    if(Regression)
+    {
+#include "DenRegression.inl"
+    }
+
     if(FParse::Param(FCommandLine::Get(),TEXT("ExpeditionQA"))) { ExpeditionQA(); return; }
     { int32 QAFloor=-1; if(FParse::Value(FCommandLine::Get(),TEXT("FloorQA="),QAFloor)) { FloorQA(); return; } }
     // A deterministic art review in the real level. No save data or normal input is touched.
@@ -346,7 +358,8 @@ void AGoblinDenMode::LoadStage(int32 Stage, bool InMenu, bool Hall)
     FuryAge=-1; Struck.Reset(); Recoil.Reset(); Sigil.Reset(); TrainRig.Reset(); Performers.Reset();
     DustColumns.Reset(); Censers.Reset(); CounterMark.Reset();
     CounterTime=0; CounterStrike=false;
-    InHall=Hall;
+    Fields.Reset(); Hatch=0; SlowTime=RaidTimer=0;
+    InHall=Hall; Reinforcements=0; RallyTime=0;
     OathPower=Shake=0;
     if (Ambient) { Ambient->Stop(); Ambient->DestroyComponent(); Ambient = nullptr; }
     for (AActor* Actor : StageActors) if (IsValid(Actor)) Actor->Destroy();
@@ -1110,7 +1123,12 @@ void AGoblinDenMode::ReadControls(float Delta)
 {
     APlayerController* PC = GetWorld()->GetFirstPlayerController();
     if (!PC) return;
-    const auto Press = [&](FKey A, FKey B) { return PC->WasInputKeyJustPressed(A) || PC->WasInputKeyJustPressed(B); };
+    const auto Press = [&](FKey A, FKey B) {
+#if !UE_BUILD_SHIPPING
+        if(Regression && TestPress==A) return true;
+#endif
+        return PC->WasInputKeyJustPressed(A) || PC->WasInputKeyJustPressed(B);
+    };
     const auto Down = [&](FKey A, FKey B) { return PC->IsInputKeyDown(A) || PC->IsInputKeyDown(B); };
     if(PC->WasInputKeyJustPressed(EKeys::F8))
     {
@@ -1152,13 +1170,22 @@ void AGoblinDenMode::ReadControls(float Delta)
             MakeHero();
             Sound(TEXT("coin"), HeroPosition, .5f);
         }
-        if (Confirm || StartClick)
+        const bool NewRequest=ResumeClick || Press(EKeys::N,EKeys::Gamepad_FaceButton_Top);
+        const bool Replace=ConfirmNew && (StartClick || Press(EKeys::Y,EKeys::Gamepad_RightShoulder));
+        if(ConfirmNew && !Replace)
         {
+            if(Cancel || ResumeClick || Press(EKeys::BackSpace,EKeys::Gamepad_FaceButton_Right)) ConfirmNew=false;
+            return;
+        }
+        if(FoundSave && !Replace && NewRequest) { ConfirmNew=true; return; }
+        if (Replace || (!FoundSave && (Confirm || StartClick)))
+        {
+            ConfirmNew=false;
             Relics = 0;
             Checkpoints.Init(0,3); Lit=0; LoadStage(0,false,true);
             Save();
         }
-        else if (FoundSave && (ResumeClick || Press(EKeys::C,EKeys::Gamepad_FaceButton_Left)))
+        else if (FoundSave && (StartClick || Confirm || Press(EKeys::C,EKeys::Gamepad_FaceButton_Left)))
         {
             ClassIndex = FMath::Clamp(Saved->Champion,0,3);
             Relics = Saved->Relics;
@@ -1270,7 +1297,7 @@ void AGoblinDenMode::ReadControls(float Delta)
         if (DrawingBow) Weight = .54f;
         if (Relics & (1<<4)) Weight *= 1.10f;
         const FVector OldPosition = HeroPosition;
-        const FVector Desired = Move * (Weight * ClassSpeed[ClassIndex]);
+        const FVector Desired = Move * (Weight * ClassSpeed[ClassIndex] * (SlowTime>0 ? .38f : 1.f));
         const bool Turning = FVector::DotProduct(Hero.MoveVelocity, Desired) < 0.f;
         const float Drive[]={4300,8250,6200,4650};
         const float Acceleration = Drive[ClassIndex]*(Desired.IsNearlyZero() ? 1.53f : Turning ? 1.77f : 1.f);
@@ -1710,6 +1737,8 @@ void AGoblinDenMode::StepFury(float Delta)
 void AGoblinDenMode::Fight(float Delta)
 {
     StepFury(Delta);
+    if(IsExpedition() && Finale()) UpdateFields(Delta);
+    if(Screen!=1) return;
     RebuildFlow();
     if (ImpactPending)
     {
@@ -1739,6 +1768,7 @@ void AGoblinDenMode::Fight(float Delta)
 
 void AGoblinDenMode::ResolveStrike()
 {
+    if(IsExpedition()) BreakSeam();
     const bool Counter=CounterStrike && Strike==1;
     CounterStrike=false;
     if(Counter)
@@ -1818,7 +1848,7 @@ void AGoblinDenMode::ResolveStrike()
     }
 }
 
-void AGoblinDenMode::AddEnemy(int32 Type, FVector Position)
+void AGoblinDenMode::AddEnemy(int32 Type, FVector Position, bool Spiderling)
 {
     if(Type==5)
     {
@@ -1844,8 +1874,9 @@ void AGoblinDenMode::AddEnemy(int32 Type, FVector Position)
     const float Size = Type == 4 ? 216 : Type == 3 ? (Level==0 ? 165 : 310) : Type==2 ? 229 : Type==1 ? 153 : 143;
     const float HP = Type == 4 ? 122+Level*22.f : Type == 3 ? 305+Level*130.f : Type==2 ? 106+Level*17.f : Type==1 ? 49+Level*12.f : 39+Level*10.f;
     FDenFoe& Foe = Foes.AddDefaulted_GetRef();
-    Foe.Body = Body(Type == 4 ? TEXT("Ironjaw") : Models[Model],Position,Size,Type == 3 ? TEXT("Blood") : TEXT("Iron"));
+    Foe.Body = Body(Spiderling ? TEXT("Broodmother") : Type == 4 ? TEXT("Ironjaw") : Models[Model],Position,Spiderling?52.f:Size,Type == 3 ? TEXT("Blood") : TEXT("Iron"));
     Foe.Position = Foe.Origin = Position;
+    Foe.Flank=Type==0 && IsExpedition() ? (Foes.Num()%3)-1 : 0;
     Foe.Type = Type; Foe.Health = Foe.Maximum = IsExpedition() && Type==0 ? 24+Level*4 : HP;
     Performers.FindOrAdd(Foe.Body.Actor).Offset=Foes.Num()*2.39996f;
     SetMotion(Foe.Body,0);
@@ -1861,7 +1892,7 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
         const bool Heavy = Foe.Type == 2;
         const float Dist = Distance(Foe.Position,HeroPosition);
         const FVector Aim = Direction(Foe.Position,HeroPosition);
-        const float Range = Boss ? (Foe.Pattern%3==1 ? 990 : Foe.Pattern%3==2 ? 540 : 340) : Spitter ? 720 : Heavy ? 220 : 175;
+        const float Range = Boss && IsExpedition() ? 940 : Boss ? (Foe.Pattern%3==1 ? 990 : Foe.Pattern%3==2 ? 540 : 340) : Spitter ? 720 : Heavy ? 220 : 175;
         Foe.HexTime = FMath::Max(0.f,Foe.HexTime-Delta);
         Foe.BraceTime = FMath::Max(0.f,Foe.BraceTime-Delta);
         if (Boss && !GateOpen) continue;
@@ -2013,7 +2044,11 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
             Foe.Phase -= Delta;
             if (Foe.Phase <= 0)
             {
-                if (Spitter || (Boss && Foe.Pattern%3==1))
+                if(Boss && IsExpedition() && (Level!=0 || Foe.Pattern%3!=1))
+                {
+                    // The telegraphed field resolves independently of the casting animation.
+                }
+                else if (Spitter || (Boss && Foe.Pattern%3==1))
                 {
                     const int32 Count = Boss ? (Foe.Health < Foe.Maximum*.45f ? 9 : 5) : 3;
                     for (int32 I=0;I<Count;I++)
@@ -2055,12 +2090,13 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
         else if (Near)
         {
             Foe.Aim = Aim;
-            Foe.Phase = Boss ? (Foe.Pattern%3==2 ? 1.12f : .85f) : Heavy ? .75f : Spitter ? .60f : .31f;
+            Foe.Phase = Boss && IsExpedition() ? (Foe.Health<Foe.Maximum*.5f ? .82f : 1.05f) : Boss ? (Foe.Pattern%3==2 ? 1.12f : .85f) : Heavy ? .75f : Spitter ? .60f : .31f;
             const EGesture Style=Boss ? (Foe.Pattern%3==1 ? EGesture::Chant : Foe.Pattern%3==2 ? EGesture::Slam : EGesture::Rake)
                 : Heavy ? EGesture::Slam : Spitter ? EGesture::Spit : EGesture::Bite;
             if(!Boss) Foe.Phase*=1.f+.086f*FMath::Sin(Performers.FindChecked(Foe.Body.Actor).Offset);
             BeginGesture(Foe,Style,Foe.Phase,Heavy || Boss ? .51f : Spitter ? .36f : .265f);
-            if (Boss && Foe.Pattern%3!=2)
+            if(Boss && IsExpedition()) GuardianCast(Foe);
+            else if (Boss && Foe.Pattern%3!=2)
             {
                 Ring(Foe.Position + Aim * (Foe.Pattern%3==1 ? 195 : 235), Foe.Pattern%3==1 ? 160 : 205, TEXT("BloodGlow"), Foe.Phase);
                 SendNotice(Foe.Pattern%3==1 ? TEXT("Venom fan  /  Move sideways") : TEXT("Raking charge  /  Dodge across"), Foe.Phase+.35f);
@@ -2077,11 +2113,13 @@ void AGoblinDenMode::UpdateEnemies(float Delta)
         else
         {
             FVector Route = DesiredRoute(Foe.Position);
-            if(Foe.Type==0 && Dist>255 && Dist<690 && OpenFraction(Foe.Position,HeroPosition)>=1)
+            if(Foe.Type==0 && Dist>245 && Dist<800 && OpenFraction(Foe.Position,HeroPosition)>=1)
             {
-                const float Side=FMath::Sin(Foe.Origin.X+Foe.Origin.Y)>0 ? 1.f : -1.f;
-                const FVector Flank=Turn(Aim,Side*FMath::Min(47.f,(Dist-255)*.21f));
-                if(CanStand(Foe.Position+Flank*95,44)) Route=Flank;
+                // Keep a central attacker while the wings intercept moving targets.
+                const FVector Lead=Hero.MoveVelocity.GetClampedToMaxSize2D(440)*.18;
+                const FVector Intercept=Direction(Foe.Position,HeroPosition+Lead);
+                const FVector Flank=Turn(Intercept,Foe.Flank*FMath::Min(49.f,(Dist-245)*.22f));
+                if(CanStand(Foe.Position+Flank*110,44) && CanStand(Foe.Position+Flank*55,44)) Route=Flank;
             }
             if(IsExpedition() && !Boss)
             {

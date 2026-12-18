@@ -52,7 +52,20 @@ void AGoblinDenMode::StartCollapse(FDenNest& Nest)
     Nest.FallTime = 0;
     if (!DropWorld && LoadDrop()) DropWorld = DropCreate(0.f);
     TArray<UStaticMeshComponent*> Parts = Nest.Ribs;
-    if (Nest.Heart) Parts.Add(Nest.Heart);
+    if (Nest.Heart)
+    {
+        TInlineComponentArray<UStaticMeshComponent*> Shells(Nest.Actor);
+        for(auto* Shell:Shells) if(!Nest.Ribs.Contains(Shell)) Shell->SetVisibility(false);
+        Piece(Nest.Actor,TEXT("ShaleFall"),NAME_None,Nest.Center,FVector(180),FRotator::ZeroRotator,false);
+        // Keep the collapsed shell low and dark so only live nests glow.
+        for(int I=0;I<5;++I)
+        {
+            const FVector Ray=FVector::ForwardVector.RotateAngleAxis(72*I,FVector::UpVector);
+            Piece(Nest.Actor,TEXT("ImpactChip"),TEXT("Ash"),Nest.Center+Ray*49+FVector(0,0,9),
+                FVector(56,39,18),Ray.Rotation(),false);
+        }
+        Burst(Nest.Center+FVector(0,0,44),TEXT("Spark"),9,165);
+    }
     for (UStaticMeshComponent* Mesh : Parts)
     {
         if (!Mesh) continue;
@@ -70,6 +83,7 @@ void AGoblinDenMode::StartCollapse(FDenNest& Nest)
             Piece.Id = DropAdd(DropWorld, Jx, Jy, Jz, .42f, .28f, .55f,
                 Away.X * 1.4f, 2.1f, Away.Y * 1.4f);
         }
+        for(int Slot=0;Slot<Mesh->GetNumMaterials();++Slot) Mesh->SetMaterial(Slot,Surfaces.FindRef(TEXT("Ash")));
         Mesh->SetMobility(EComponentMobility::Movable);
         Falls.Add(Piece);
     }
@@ -107,5 +121,9 @@ void AGoblinDenMode::StepFalls(float Delta)
         Piece.Mesh->SetWorldRotation(Piece.Rot);
     }
     for (FDenNest& Nest : Nests)
-        if (Nest.Falling) Nest.FallTime += Delta;
+        if (Nest.Falling && (Nest.FallTime+=Delta)>1.8f)
+        {
+            Nest.Falling=false;
+            Falls.RemoveAll([&](const FFallPiece& Part){return Part.Mesh && Part.Mesh->GetOwner()==Nest.Actor;});
+        }
 }

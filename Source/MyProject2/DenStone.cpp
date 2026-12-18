@@ -461,7 +461,7 @@ void AGoblinDenMode::MakeDungeon()
         return Layout->Zones.Num() && X>=0 && Y>=0 && X<Layout->Width && Y<Layout->Height ? Layout->Zones[Y*Layout->Width+X] : uint8(DenZone::None);
     };
     const FName Water = Layout->Handmade ? (Surfaces.Contains(TEXT("MI_AbbeyWater")) ? FName(TEXT("MI_AbbeyWater")) : Tinted(TEXT("MI_PWater"),TEXT("AbbeyWater"),FLinearColor(.2,.27,.26))) : FName(NAME_None);
-    const FName Abyss = Layout->Handmade ? Tinted(TEXT("MI_Bedrock"),TEXT("AbbeyAbyss"),FLinearColor(.025,.025,.03)) : FName(TEXT("Void"));
+    const FName Abyss = IsExpedition() ? Tinted(TEXT("MI_Bedrock"),TEXT("AbbeyAbyss"),FLinearColor(.025,.025,.03)) : FName(TEXT("Void"));
     int32 Hung = 0;
     // Use a separate stream so dressing never changes enemy or trap rolls.
     FRandomStream Wear(1751+Level*571);
@@ -474,6 +474,12 @@ void AGoblinDenMode::MakeDungeon()
             if (Type && ZoneAt(X,Y)==DenZone::Bridge)
             {
                 const bool Span = Cell(X-1,Y)!=0 && Cell(X+1,Y)!=0;
+                for(int Side:{-1,1})
+                {
+                    const FVector Bank=At+(Span?FVector(0,Side*151,0):FVector(Side*151,0,0));
+                    Place(Detail,TEXT("Cylinder"),TEXT("Timber"),Bank,FVector(24,24,165),FRotator::ZeroRotator,false);
+                    Place(Detail,TEXT("Block"),TEXT("Iron"),Bank+FVector(0,0,53),Span?FVector(330,8,9):FVector(8,330,9),FRotator::ZeroRotator,false);
+                }
                 Place(Detail,TEXT("PPlank"),NAME_None,At+FVector(0,0,2),FVector(100,100*Wear.FRandRange(.94f,1.04f),100),FRotator(0,Span?0.f:90.f,Wear.FRandRange(-1.5f,1.5f)),false);
                 continue;
             }
@@ -1607,8 +1613,8 @@ FDenBody AGoblinDenMode::Body(const FString& Folder,FVector Position,float Heigh
         }
         else if (Folder==TEXT("Broodmother") && Shapes.Contains(TEXT("RVMatronFace")))
         {
-            Fit(TEXT("RVMatronFace"),TEXT("Head"),1.f,FVector::ZeroVector);
-            Fit(TEXT("RVMatronBrood"),TEXT("Abdomen_1"),1.f,FVector::ZeroVector);
+            Fit(TEXT("RVMatronFace"),TEXT("Head"),Height/165.f,FVector::ZeroVector);
+            if(Height>100) Fit(TEXT("RVMatronBrood"),TEXT("Abdomen_1"),1.f,FVector::ZeroVector);
             for (int32 Pair=1; Pair<=4; ++Pair)
                 for (const TCHAR* Side : {TEXT("L"),TEXT("R")})
                 {
@@ -2018,10 +2024,10 @@ void AGoblinDenMode::UpdateGear()
     if (IsValid(GearActor)) GearActor->Destroy();
     GearActor = nullptr;
     if (!Relics) return;
-    if (Hero.Posed && (ClassIndex==1 || ClassIndex==2))
+    if (Hero.Posed)
     {
         // Relic highlights follow the wearable and hand-held meshes.
-        for (USceneComponent* Child:Hero.Actor->GetRootComponent()->GetAttachChildren())
+        for (USceneComponent* Child:Hero.Posed->GetAttachChildren())
         {
             auto* Part=Cast<UStaticMeshComponent>(Child);
             if (!Part || !Part->GetStaticMesh()) continue;
